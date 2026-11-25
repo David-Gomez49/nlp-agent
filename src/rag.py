@@ -1,0 +1,257 @@
+"""Motor simple de subida dinámica, anonimización y búsqueda híbrida (Embeddings + BM25).
+
+Todo el estado (fuentes activas, historial corto y progreso de quizzes) se guarda
+en un único archivo legible `datos/estado.json` sin necesidad de bases SQL complejas.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any, Dict, List
+
+import numpy as np
+from rank_bm25 import BM25Okapi
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = PROJECT_ROOT / "datos"
+STATE_FILE = DATA_DIR / "estado.json"
+EMBEDDING_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+
+_ENCODER = None
+_STOPWORDS = {
+    "de", "la", "que", "el", "en", "y", "a", "los", "del", "se", "las", "por", "un",
+    "para", "con", "no", "una", "su", "al", "lo", "como", "pero", "the", "and", "for",
+    "that", "this", "with", "from", "are", "was", "have", "not", "can", "using",
+}
+_SPEAKER_RE = re.compile(r"^([A-ZÁÉÍÓÚÑÜ][A-ZÁÉÍÓÚÑÜ\s\.]{3,50}):\s*(.+)$")
+
+
+def _anonimizar_linea(linea: str, activo: bool = True) -> str:
+    """Conserva al profesor y oculta nombres propios de estudiantes en transcripciones."""
+    if not activo:
+        return linea
+    m = _SPEAKER_RE.match(linea.strip())
+    if not m:
+        return linea
+    hablante, texto = m.group(1).lower(), m.group(2).strip()
+    if any(k in hablante for k in ("tamayo", "ortiz", "profesor", "docente")):
+        return f"PROFESOR: {texto}"
+    return f"ESTUDIANTE: {texto}"
+
+
+def _trocear(texto: str, max_chars: int = 1400, overlap: int = 180) -> List[str]:
+    limpio = re.sub(r"\n{3,}", "\n\n", texto.strip())
+    if len(limpio) < 25:
+        return []
+    if len(limpio) <= max_chars:
+        return [limpio]
+    partes, paso = [], max_chars - overlap
+    for i in range(0, len(limpio), paso):
+        trozo = limpio[i : i + max_chars].strip()
+        if len(trozo) >= 25:
+            partes.append(trozo)
+    return partes
+
+
+def _leer_archivo(ruta: Path, anonimizar: bool = True) -> List[Dict[str, str]]:
+    """Extrae fragmentos con ubicación exacta desde PDF, VTT/SRT, IPYNB, DOCX, MD o TXT."""
+    ext = ruta.suffix.lower()
+    fragmentos: List[Dict[str, str]] = []
+
+    if ext == ".pdf":
+        import pymupdf
+
+        with pymupdf.open(ruta) as pdf:
+            for num, pag in enumerate(pdf, start=1):
+                for parte in _trocear(pag.get_text("text") or ""):
+                    fragmentos.append({"ubicacion": f"Pág. {num}", "texto": parte})
+
+    elif ext == ".ipynb":
+        nb = json.loads(ruta.read_text(encoding="utf-8", errors="replace"))
+        for idx, celda in enumerate(nb.get("cells", []), start=1):
+            src = "".join(celda.get("source", [])).strip()
+            if len(src) < 15:
+                continue
+            etiqueta = f"Celda {idx} ({'Código' if celda.get('cell_type') == 'code' else 'Teoría'})"
+            texto = f"```python\n{src}\n```" if celda.get("cell_type") == "code" else src
+            for parte in _trocear(texto, max_chars=2000):
+                fragmentos.append({"ubicacion": etiqueta, "texto": parte})
+
+    elif ext == ".docx":
+        from docx import Document
+
+        texto = "\n\n".join(p.text.strip() for p in Document(str(ruta)).paragraphs if p.text.strip())
+        for idx, parte in enumerate(_trocear(texto), start=1):
+            fragmentos.append({"ubicacion": f"Sección {idx}", "texto": parte})
+
+    else:  # .vtt, .srt, .md, .txt, .csv
+        raw = ruta.read_text(encoding="utf-8", errors="replace")
+        lineas = []
+        for l in raw.splitlines():
+            s = l.strip()
+            if not s or s.upper().startswith("WEBVTT") or s.isdigit() or "-->" in s:
+                continue
+            lineas.append(_anonimizar_linea(s, activo=anonimizar))
+        for idx, parte in enumerate(_trocear("\n".join(lineas)), start=1):
+            fragmentos.append({"ubicacion": f"Bloque {idx}", "texto": parte})
+
+    return fragmentos
+
+
+def _tokenizar(texto: str) -> List[str]:
+    return [t for t in re.findall(r"[a-z0-9_\-\+]{2,}", texto.lower()) if t not in _STOPWORDS]
+
+
+def _embed(textos: List[str], ligero: bool = False) -> np.ndarray:
+    global _ENCODER
+    if not textos:
+        return np.zeros((0, 1), dtype=np.float32)
+    if ligero:
+        # Vectorizador simple de respaldo para pruebas rápidas sin cargar modelo neuronal
+        vecs = np.zeros((len(textos), 128), dtype=np.float32)
+        for i, t in enumerate(textos):
+            for tok in _tokenizar(t):
+                vecs[i, hash(tok) % 128] += 1.0
+            norm = np.linalg.norm(vecs[i])
+            if norm > 0:
+                vecs[i] /= norm
+        return vecs
+
+    if _ENCODER is None:
+        from sentence_transformers import SentenceTransformer
+
+        _ENCODER = SentenceTransformer(EMBEDDING_MODEL)
+    return np.asarray(
+        _ENCODER.encode(textos, convert_to_numpy=True, normalize_embeddings=True, show_progress_bar=False),
+        dtype=np.float32,
+    )
+
+
+class SimpleRAG:
+    """Almacena fuentes dinámicas, historial de chat y progreso de quizzes en estado.json."""
+
+    def __init__(self, state_file: Path = STATE_FILE, lightweight: bool = False) -> None:
+        self.state_file = Path(state_file)
+        self.state_file.parent.mkdir(parents=True, exist_ok=True)
+        self.lightweight = lightweight
+        self.state: Dict[str, Any] = self._cargar_estado()
+        self._vectores: np.ndarray | None = None
+        self._bm25: BM25Okapi | None = None
+        self._reconstruir_indice()
+
+    def _cargar_estado(self) -> Dict[str, Any]:
+        if self.state_file.exists():
+            return json.loads(self.state_file.read_text(encoding="utf-8"))
+        return {"fuentes": [], "chat": [], "progreso": {}}
+
+    def guardar(self) -> None:
+        self.state_file.write_text(
+            json.dumps(self.state, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+
+    def _reconstruir_indice(self) -> None:
+        self._chunks_planos: List[Dict[str, str]] = []
+        for f in self.state["fuentes"]:
+            if not f.get("activa", True):
+                continue
+            for ch in f["fragmentos"]:
+                self._chunks_planos.append(
+                    {"archivo": f["nombre"], "ubicacion": ch["ubicacion"], "texto": ch["texto"]}
+                )
+
+        if not self._chunks_planos:
+            self._vectores, self._bm25 = None, None
+            return
+
+        corpus_tok = [_tokenizar(f"{c['archivo']} {c['texto']}") for c in self._chunks_planos]
+        self._bm25 = BM25Okapi(corpus_tok)
+        self._vectores = _embed([c["texto"] for c in self._chunks_planos], ligero=self.lightweight)
+
+    def agregar_archivo(self, ruta: Path, anonimizar: bool = True) -> Dict[str, Any]:
+        fragmentos = _leer_archivo(Path(ruta), anonimizar=anonimizar)
+        if not fragmentos:
+            return {"nombre": Path(ruta).name, "estado": "vacio", "fragmentos": 0}
+
+        # Reemplaza si ya existía un archivo con el mismo nombre
+        self.state["fuentes"] = [f for f in self.state["fuentes"] if f["nombre"] != Path(ruta).name]
+        self.state["fuentes"].append(
+            {"nombre": Path(ruta).name, "activa": True, "fragmentos": fragmentos}
+        )
+        self.guardar()
+        self._reconstruir_indice()
+        return {"nombre": Path(ruta).name, "estado": "agregado", "fragmentos": len(fragmentos)}
+
+    def agregar_nota(self, titulo: str, texto: str) -> Dict[str, Any]:
+        nombre = f"{titulo.strip() or 'Apunte'}.md"
+        fragmentos = [{"ubicacion": f"Bloque {i}", "texto": p} for i, p in enumerate(_trocear(texto), 1)]
+        if not fragmentos:
+            return {"nombre": nombre, "estado": "vacio", "fragmentos": 0}
+        self.state["fuentes"] = [f for f in self.state["fuentes"] if f["nombre"] != nombre]
+        self.state["fuentes"].append({"nombre": nombre, "activa": True, "fragmentos": fragmentos})
+        self.guardar()
+        self._reconstruir_indice()
+        return {"nombre": nombre, "estado": "agregado", "fragmentos": len(fragmentos)}
+
+    def actualizar_activas(self, nombres_activos: List[str]) -> None:
+        activos = set(nombres_activos)
+        for f in self.state["fuentes"]:
+            f["activa"] = f["nombre"] in activos
+        self.guardar()
+        self._reconstruir_indice()
+
+    def eliminar_fuente(self, nombre: str) -> None:
+        self.state["fuentes"] = [f for f in self.state["fuentes"] if f["nombre"] != nombre]
+        self.guardar()
+        self._reconstruir_indice()
+
+    def buscar(self, consulta: str, top_k: int = 5) -> List[Dict[str, str]]:
+        """Búsqueda híbrida (Embeddings + BM25 con Reciprocal Rank Fusion) sobre fuentes activas."""
+        if not self._chunks_planos or not consulta.strip():
+            return []
+
+        q_vec = _embed([consulta], ligero=self.lightweight)[0]
+        sim_densa = (self._vectores @ q_vec) if self._vectores is not None else np.zeros(len(self._chunks_planos))
+        sim_bm25 = self._bm25.get_scores(_tokenizar(consulta)) if self._bm25 else np.zeros(len(self._chunks_planos))
+
+        orden_denso = np.argsort(-sim_densa)
+        orden_bm25 = np.argsort(-sim_bm25)
+
+        rrf = np.zeros(len(self._chunks_planos), dtype=np.float64)
+        for rank, idx in enumerate(orden_denso, start=1):
+            rrf[idx] += 1.0 / (60 + rank)
+        for rank, idx in enumerate(orden_bm25, start=1):
+            if sim_bm25[idx] > 0:
+                rrf[idx] += 1.0 / (60 + rank)
+
+        mejores = np.argsort(-rrf)[:top_k]
+        return [
+            {
+                "archivo": self._chunks_planos[i]["archivo"],
+                "ubicacion": self._chunks_planos[i]["ubicacion"],
+                "cita": f"[Fuente: {self._chunks_planos[i]['archivo']} | {self._chunks_planos[i]['ubicacion']}]",
+                "texto": self._chunks_planos[i]["texto"],
+            }
+            for i in mejores
+        ]
+
+    def registrar_quiz(self, tema: str, acerto: bool) -> Dict[str, Any]:
+        prog = self.state.setdefault("progreso", {})
+        entry = prog.setdefault(tema, {"aciertos": 0, "fallos": 0})
+        if acerto:
+            entry["aciertos"] += 1
+        else:
+            entry["fallos"] += 1
+        self.guardar()
+        return prog
+
+    def resumen_fuentes(self) -> List[Dict[str, Any]]:
+        return [
+            {"nombre": f["nombre"], "activa": f["activa"], "fragmentos": len(f["fragmentos"])}
+            for f in self.state["fuentes"]
+        ]
+
+
+# Instancia global compartida con tools.py y app.py
+RAG = SimpleRAG()
