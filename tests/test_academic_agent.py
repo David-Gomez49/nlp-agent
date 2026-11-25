@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 import app as web_app
 from src import rag as rag_module
-from src.agent import PROVEEDORES, es_prompt_injection
+from src.agent import PROVEEDORES, _extraer_preguntas_json, es_prompt_injection
 from src.rag import SimpleRAG, _anonimizar_linea
 from src.tools import buscar_en_fuentes, calculadora_pln, listar_documentos_activos
 
@@ -54,10 +54,80 @@ def test_rag_dinamico_toggle_y_progreso(tmp_path: Path):
     hits_filtrados = rag.buscar("MCP JSON Schema", top_k=2)
     assert all(h["archivo"] != "clase.vtt" for h in hits_filtrados)
 
-    # Progreso de quiz guardado en estado.json
+    # Progreso de quiz y sesiones de X preguntas guardadas en estado.json
     prog = rag.registrar_quiz("Trigramas", acerto=False)
     prog = rag.registrar_quiz("Trigramas", acerto=True)
     assert prog["Trigramas"] == {"aciertos": 1, "fallos": 1}
+
+    preguntas_lote = _extraer_preguntas_json(
+        json.dumps(
+            {
+                "preguntas": [
+                    {
+                        "tema": "LoRA",
+                        "pregunta": "¿Cuántos parámetros entrena LoRA?",
+                        "opciones": ["A) r(d+k)", "B) d*k", "C) r^2", "D) d+k"],
+                        "indice_correcta": 0,
+                        "explicacion": "B es d x r y A es r x k.",
+                    },
+                    {
+                        "tema": "Atención",
+                        "pregunta": "¿Qué función normaliza los pesos de atención?",
+                        "opciones": ["A) ReLU", "B) Softmax", "C) Tanh", "D) Sigmoid"],
+                        "indice_correcta": 1,
+                        "explicacion": "Softmax produce una distribución de probabilidad.",
+                    },
+                ]
+            }
+        )
+    )
+    # También soporta repr de dict de Python (comillas simples) cuando CodeAgent pasa un dict directo a final_answer
+    preguntas_repr = _extraer_preguntas_json(
+        str(
+            {
+                "preguntas": [
+                    {
+                        "tema": "RNN",
+                        "pregunta": "¿Qué función de activación usa la RNN de Elman?",
+                        "opciones": ["A) tanh", "B) step", "C) linear", "D) max"],
+                        "indice_correcta": 0,
+                        "explicacion": "Usa tanh(W_x x_t + W_h h_{t-1}).",
+                    }
+                ]
+            }
+        )
+    )
+    assert len(preguntas_repr) == 1 and preguntas_repr[0]["tema"] == "RNN"
+
+    sesion = rag.guardar_quiz(
+        tema="LoRA y Atención",
+        dificultad="intermedio",
+        preguntas=preguntas_lote[:1],
+        quiz_id="q_test",
+        total_esperado=2,
+    )
+    assert sesion["total"] == 1
+    assert sesion["total_esperado"] == 2
+    assert sesion["respondidas"] == 0
+
+    # Agregar la pregunta 2 en segundo plano mientras el usuario responde la 1
+    rag.registrar_quiz("LoRA", acerto=True, quiz_id="q_test", pregunta_idx=0, elegida=0)
+    rag.registrar_quiz("LoRA", acerto=True, quiz_id="q_test", pregunta_idx=0, elegida=0)
+    assert rag.state["progreso"]["LoRA"] == {"aciertos": 1, "fallos": 0}
+
+    sesion_ampliada = rag.agregar_preguntas_quiz("q_test", preguntas_lote[1:])
+    assert sesion_ampliada is not None
+    assert sesion_ampliada["total"] == 2
+    assert sesion_ampliada["respondidas"] == 1
+
+    # Responder la pregunta 1 (fallo)
+    rag.registrar_quiz("Atención", acerto=False, quiz_id="q_test", pregunta_idx=1, elegida=0)
+    q_guardado = rag.leer_quiz("q_test")
+    assert q_guardado is not None
+    assert q_guardado["respondidas"] == 2
+    assert q_guardado["aciertos"] == 1
+    assert q_guardado["preguntas"][0]["elegida"] == 0
+    assert q_guardado["preguntas"][1]["acerto"] is False
 
 
 def test_tools_y_calculadoras_pln(tmp_path: Path):

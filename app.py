@@ -61,6 +61,9 @@ class GuideRequest(BaseModel):
 class QuizRequest(BaseModel):
     tema: str = ""
     dificultad: str = "intermedio"
+    cantidad: int = 1
+    quiz_id: Optional[str] = None
+    total_esperado: Optional[int] = None
     proveedor: str = "gemini"
     modelo: Optional[str] = None
     api_key: Optional[str] = None
@@ -72,8 +75,11 @@ class ToolRequest(BaseModel):
 
 
 class QuizAnswerRequest(BaseModel):
-    tema: str
+    tema: str = "PLN"
     acerto: bool
+    quiz_id: Optional[str] = None
+    pregunta_idx: Optional[int] = None
+    elegida: Optional[int] = None
 
 
 @app.get("/")
@@ -89,6 +95,7 @@ def get_state() -> Dict[str, Any]:
         "chats": RAG.resumen_chats(),
         "tools": resumen_tools(),
         "progreso": RAG.state.get("progreso", {}),
+        "quizzes": RAG.state.get("quizzes", []),
     }
 
 
@@ -202,18 +209,43 @@ def guide(req: GuideRequest) -> Dict[str, Any]:
 def quiz(req: QuizRequest) -> Dict[str, Any]:
     exigir_fuentes()
     try:
-        return generar_quiz_4_opciones(
-            req.tema, req.dificultad, req.proveedor, req.modelo, req.api_key
+        nuevo = generar_quiz_4_opciones(
+            req.tema,
+            req.dificultad,
+            req.cantidad,
+            req.proveedor,
+            req.modelo,
+            req.api_key,
+            quiz_id=req.quiz_id,
+            total_esperado=req.total_esperado,
         )
+        return {"quiz": nuevo, "quizzes": RAG.state.get("quizzes", [])}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 @app.post("/api/quiz/answer")
 def quiz_answer(req: QuizAnswerRequest) -> Dict[str, Any]:
-    progreso = RAG.registrar_quiz(req.tema, req.acerto)
-    return {"progreso": progreso}
+    progreso = RAG.registrar_quiz(
+        req.tema,
+        req.acerto,
+        quiz_id=req.quiz_id,
+        pregunta_idx=req.pregunta_idx,
+        elegida=req.elegida,
+    )
+    quiz_actual = RAG.leer_quiz(req.quiz_id) if req.quiz_id else None
+    return {
+        "progreso": progreso,
+        "quiz": quiz_actual,
+        "quizzes": RAG.state.get("quizzes", []),
+    }
+
+
+@app.delete("/api/quiz/{quiz_id}")
+def delete_quiz(quiz_id: str) -> Dict[str, Any]:
+    RAG.eliminar_quiz(quiz_id)
+    return {"quizzes": RAG.state.get("quizzes", [])}
 
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="127.0.0.1", port=7860)
+    uvicorn.run("app:app", host="127.0.0.1", port=7860, reload=True)

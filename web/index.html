@@ -207,7 +207,7 @@
         <h1 id="title-quiz">Quiz</h1>
         <div class="tablist" role="tablist" aria-label="Práctica y progreso">
           <button type="button" role="tab" id="t-qplay" aria-selected="true" data-panel="p-qplay">Selección múltiple</button>
-          <button type="button" role="tab" id="t-qstats" aria-selected="false" data-panel="p-qstats">Progreso</button>
+          <button type="button" role="tab" id="t-qstats" aria-selected="false" data-panel="p-qstats">Progreso y registro</button>
         </div>
       </div>
       <button type="button" class="icon-btn" data-close="modal-quiz" aria-label="Cerrar" data-tip="Cerrar">
@@ -219,18 +219,36 @@
       <div role="tabpanel" id="p-qplay" aria-labelledby="t-qplay">
         <div class="panel-pad" style="display: flex; flex-direction: column; gap: 14px;">
           <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-            <input id="quiz-topic" class="apple-input" placeholder="Tema opcional (vacío = refuerza tus fallos)" style="flex: 1; min-width: 190px;" />
+            <input id="quiz-topic" class="apple-input" placeholder="Tema opcional (vacío = refuerza tus fallos)" style="flex: 1; min-width: 170px;" />
             <select id="quiz-diff" class="apple-select" style="width: auto;" aria-label="Dificultad">
               <option value="básico">Básico</option>
               <option value="intermedio" selected>Intermedio</option>
               <option value="avanzado">Avanzado</option>
             </select>
-            <button type="button" class="pill-btn pill-primary" id="btn-gen-quiz">Nueva pregunta</button>
+            <select id="quiz-count" class="apple-select tabular" style="width: auto;" aria-label="Cantidad de preguntas">
+              <option value="1">1 preg.</option>
+              <option value="3">3 preg.</option>
+              <option value="5" selected>5 preg.</option>
+              <option value="8">8 preg.</option>
+              <option value="10">10 preg.</option>
+            </select>
+            <button type="button" class="pill-btn pill-primary" id="btn-gen-quiz">Generar quiz</button>
+          </div>
+
+          <div id="quiz-toolbar" class="quiz-toolbar" hidden>
+            <div id="quiz-nav-steps" class="quiz-steps" role="navigation" aria-label="Preguntas del quiz"></div>
+            <div class="quiz-toolbar-meta">
+              <span id="quiz-score-pill" class="chip tabular" data-active="true">0 / 0 aciertos</span>
+              <div style="display: flex; gap: 4px;">
+                <button type="button" class="pill-btn" id="btn-quiz-prev" style="padding: 4px 10px;">Anterior</button>
+                <button type="button" class="pill-btn" id="btn-quiz-next" style="padding: 4px 10px;">Siguiente</button>
+              </div>
+            </div>
           </div>
 
           <div class="soft-box" style="flex: 1;">
             <div id="quiz-stem" class="prose">
-              <p style="color: var(--text-muted);">Pulsa <strong>Nueva pregunta</strong> para generar un reto con 4 opciones (1 correcta).</p>
+              <p style="color: var(--text-muted);">Elige la cantidad de preguntas y pulsa <strong>Generar quiz</strong> para iniciar o retoma un quiz desde <strong>Progreso y registro</strong>.</p>
             </div>
             <div id="quiz-options" class="quiz-options-grid" hidden></div>
             <div id="quiz-result" class="prose" style="margin-top: 8px;"></div>
@@ -239,9 +257,7 @@
       </div>
 
       <div role="tabpanel" id="p-qstats" aria-labelledby="t-qstats" hidden="until-found">
-        <div class="panel-pad">
-          <div class="soft-box prose" id="progress-box"></div>
-        </div>
+        <div class="panel-pad" id="progress-box"></div>
       </div>
     </div>
   </dialog>

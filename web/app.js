@@ -9,13 +9,17 @@ const state = {
   chatId: nuevoId(), // chat abierto; el servidor lo crea con el primer mensaje
   mensajes: {}, // mensajes ya cargados por chat: { id: [...] }
   progreso: {},
+  quizzes: [], // historial de sesiones de quiz guardadas en estado.json
   tools: [], // [{ nombre, descripcion, activa }]
   uso: [], // un registro por consulta al agente
   usoDias: 7,
   usoChat: null, // id del chat a mostrar en Métricas; null = general
   enviando: null, // id del chat que espera respuesta
   filtro: "",
-  quizActual: null,
+  quizActual: null, // sesión de quiz activa { id, tema, dificultad, total, total_esperado, respondidas, aciertos, preguntas: [...] }
+  quizIdx: 0, // índice de la pregunta visible (0..total-1)
+  quizGenerandoId: null, // id del quiz cuyas preguntas restantes se están generando en segundo plano
+  quizRunToken: 0, // token para cancelar colas anteriores si el usuario inicia otro quiz
   cfg: {
     proveedor: localStorage.getItem("mpln_provider") || "gemini",
     modelo: localStorage.getItem("mpln_model") || "",
@@ -203,6 +207,7 @@ function renderAll() {
   renderChats();
   renderChat();
   renderSources();
+  renderQuizSession();
   renderProgress();
   renderTools();
 }
@@ -359,17 +364,122 @@ function renderSources() {
 }
 
 function renderProgress() {
+  const box = $("progress-box");
+  if (!box) return;
+
   const entries = Object.entries(state.progreso || {});
-  if (entries.length === 0) {
-    $("progress-box").innerHTML = `<p style="color:var(--text-muted);">Responde preguntas del Quiz para ver tus aciertos y temas a reforzar.</p>`;
+  const quizzes = state.quizzes || [];
+
+  if (entries.length === 0 && quizzes.length === 0) {
+    box.innerHTML = `<div class="soft-box prose"><p style="color:var(--text-muted);">Genera y responde un Quiz para ver tu dominio por tema y el historial de sesiones guardadas.</p></div>`;
     return;
   }
-  const lineas = entries.map(([tema, v]) => {
-    const tot = v.aciertos + v.fallos;
-    const pct = tot ? Math.round((v.aciertos / tot) * 100) : 0;
-    return `• **${tema}** — ${v.aciertos} aciertos / ${v.fallos} fallos (\`${pct}%\`)`;
+
+  let totalAciertos = 0;
+  let totalFallos = 0;
+  entries.forEach(([, v]) => {
+    totalAciertos += v.aciertos || 0;
+    totalFallos += v.fallos || 0;
   });
-  renderMd($("progress-box"), `### Tu desempeño por tema\n\n${lineas.join("\n")}`);
+  const totalResp = totalAciertos + totalFallos;
+  const pctGlobal = totalResp ? Math.round((totalAciertos / totalResp) * 100) : 0;
+
+  const kpisHtml = `
+    <div class="usage-tiles tabular" style="margin-bottom: 16px;">
+      <div class="usage-tile"><span>Quizzes guardados</span><strong>${quizzes.length}</strong></div>
+      <div class="usage-tile"><span>Respuestas totales</span><strong>${totalAciertos} / ${totalResp}</strong></div>
+      <div class="usage-tile"><span>Precisión global</span><strong>${pctGlobal}%</strong></div>
+    </div>
+  `;
+
+  let temasHtml = "";
+  if (entries.length > 0) {
+    const filas = entries
+      .sort((a, b) => (b[1].fallos - b[1].aciertos) - (a[1].fallos - a[1].aciertos))
+      .map(([tema, v]) => {
+        const tot = (v.aciertos || 0) + (v.fallos || 0);
+        const pct = tot ? Math.round(((v.aciertos || 0) / tot) * 100) : 0;
+        return `<tr><td>${esc(tema)}</td><td>${v.aciertos || 0} / ${tot}</td><td>${pct}%</td></tr>`;
+      })
+      .join("");
+    temasHtml = `
+      <div class="soft-box" style="margin-bottom: 14px;">
+        <p class="usage-cap">Dominio acumulado por tema</p>
+        <table class="usage-table tabular">
+          <thead><tr><th>Tema</th><th>Aciertos</th><th>Dominio</th></tr></thead>
+          <tbody>${filas}</tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  box.innerHTML = `${kpisHtml}${temasHtml}<div class="soft-box"><p class="usage-cap">Historial de quizzes (${quizzes.length})</p><div id="quiz-history-list"></div></div>`;
+
+  const list = $("quiz-history-list");
+  if (!list) return;
+  if (quizzes.length === 0) {
+    list.innerHTML = `<p style="font-size:13px;color:var(--text-muted);margin:0;">Aún no hay sesiones guardadas.</p>`;
+    return;
+  }
+
+  quizzes.forEach((qz) => {
+    const row = document.createElement("div");
+    row.className = "quiz-history-row";
+
+    const info = document.createElement("div");
+    info.className = "quiz-history-info";
+    const fecha = (qz.fecha || "").replace("T", " ").slice(0, 16);
+    const estadoTxt =
+      qz.respondidas >= qz.total
+        ? `Completado · ${qz.aciertos}/${qz.total} aciertos`
+        : `En curso · ${qz.respondidas}/${qz.total} respondidas (${qz.aciertos} aciertos)`;
+    info.innerHTML = `
+      <div class="quiz-history-title">${esc(qz.tema || "PLN")} · ${qz.total} preg. (${esc(qz.dificultad || "intermedio")})</div>
+      <div class="quiz-history-sub tabular">${esc(estadoTxt)} · ${esc(fecha)}</div>
+    `;
+
+    const actions = document.createElement("div");
+    actions.style.display = "flex";
+    actions.style.alignItems = "center";
+    actions.style.gap = "6px";
+
+    const openBtn = document.createElement("button");
+    openBtn.type = "button";
+    openBtn.className = "pill-btn";
+    openBtn.style.padding = "5px 11px";
+    openBtn.textContent = qz.respondidas >= qz.total ? "Revisar" : "Continuar";
+    openBtn.onclick = () => {
+      state.quizRunToken += 1;
+      state.quizGenerandoId = null;
+      state.quizActual = qz;
+      const firstPending = (qz.preguntas || []).findIndex((p) => p.elegida === null || p.elegida === undefined);
+      state.quizIdx = firstPending >= 0 ? firstPending : 0;
+      renderQuizSession();
+      selectTab($("modal-quiz"), "p-qplay");
+    };
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "icon-btn";
+    delBtn.style.width = "26px";
+    delBtn.style.height = "26px";
+    delBtn.setAttribute("aria-label", `Eliminar quiz ${qz.tema}`);
+    delBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M18 6 6 18M6 6l12 12"/></svg>`;
+    delBtn.onclick = async () => {
+      const r = await api(`/api/quiz/${qz.id}`, { method: "DELETE" });
+      state.quizzes = r.quizzes || [];
+      if (state.quizActual?.id === qz.id) {
+        state.quizActual = state.quizzes[0] || null;
+        state.quizIdx = 0;
+        renderQuizSession();
+      }
+      renderProgress();
+    };
+
+    actions.append(openBtn, delBtn);
+    row.append(info, actions);
+    list.appendChild(row);
+  });
 }
 
 /* ==================== HERRAMIENTAS ==================== */
@@ -520,7 +630,13 @@ async function loadState() {
   state.fuentes = data.fuentes;
   state.chats = data.chats;
   state.progreso = data.progreso;
+  state.quizzes = data.quizzes || [];
   state.tools = data.tools;
+  if (!state.quizActual && state.quizzes.length > 0) {
+    state.quizActual = state.quizzes[0];
+    const pending = (state.quizActual.preguntas || []).findIndex((p) => p.elegida === null || p.elegida === undefined);
+    state.quizIdx = pending >= 0 ? pending : 0;
+  }
 
   const sel = $("set-provider");
   sel.replaceChildren();
@@ -686,60 +802,224 @@ async function sendChat(pregunta) {
   }
 }
 
+const esperar = (ms) => new Promise((res) => setTimeout(res, ms));
+
+function renderQuizSession() {
+  const qz = state.quizActual;
+  const toolbar = $("quiz-toolbar");
+  const nav = $("quiz-nav-steps");
+  const scorePill = $("quiz-score-pill");
+  const stem = $("quiz-stem");
+  const box = $("quiz-options");
+  const result = $("quiz-result");
+
+  if (!qz || !Array.isArray(qz.preguntas) || qz.preguntas.length === 0) {
+    if (toolbar) toolbar.hidden = true;
+    if (box) box.hidden = true;
+    if (result) result.innerHTML = "";
+    if (stem) {
+      stem.innerHTML = `<p style="color: var(--text-muted);">Elige la cantidad de preguntas y pulsa <strong>Generar quiz</strong> para iniciar o retoma un quiz desde <strong>Progreso y registro</strong>.</p>`;
+    }
+    return;
+  }
+
+  const cargadas = qz.preguntas.length;
+  const meta = Math.max(qz.total_esperado || cargadas, cargadas);
+  const enCola = state.quizGenerandoId === qz.id && cargadas < meta;
+
+  if (state.quizIdx < 0 || state.quizIdx >= cargadas) state.quizIdx = 0;
+  const item = qz.preguntas[state.quizIdx];
+
+  toolbar.hidden = false;
+  scorePill.textContent = enCola
+    ? `${qz.aciertos || 0}/${qz.respondidas || 0} aciertos · preparando ${cargadas}/${meta}…`
+    : `${qz.aciertos || 0} / ${qz.respondidas || 0} aciertos (${cargadas} preg.)`;
+  $("btn-quiz-prev").disabled = state.quizIdx === 0;
+  $("btn-quiz-next").disabled = state.quizIdx >= cargadas - 1;
+
+  nav.replaceChildren();
+  for (let i = 0; i < meta; i++) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "quiz-step-btn";
+    b.textContent = String(i + 1);
+    if (i < cargadas) {
+      const p = qz.preguntas[i];
+      b.dataset.current = i === state.quizIdx ? "true" : "false";
+      if (p.elegida !== null && p.elegida !== undefined) {
+        b.dataset.status = p.acerto ? "correct" : "wrong";
+      }
+      b.setAttribute("aria-label", `Pregunta ${i + 1}`);
+      b.onclick = () => {
+        state.quizIdx = i;
+        renderQuizSession();
+      };
+    } else {
+      b.disabled = true;
+      b.dataset.status = "pending";
+      b.setAttribute("aria-label", `Pregunta ${i + 1} en preparación`);
+    }
+    nav.appendChild(b);
+  }
+
+  renderMd(
+    stem,
+    `**Pregunta ${state.quizIdx + 1} de ${meta} · ${item.tema || qz.tema || "PLN"}**\n\n${item.pregunta}`
+  );
+
+  const respondida = item.elegida !== null && item.elegida !== undefined;
+  box.replaceChildren();
+  box.hidden = false;
+  (item.opciones || []).forEach((texto, idx) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "quiz-option-btn";
+    renderMd(btn, texto);
+    if (respondida) {
+      btn.disabled = true;
+      if (idx === item.indice_correcta) btn.dataset.state = "correct";
+      else if (idx === item.elegida && !item.acerto) btn.dataset.state = "wrong";
+    } else {
+      btn.onclick = () => answerQuiz(idx);
+    }
+    box.appendChild(btn);
+  });
+
+  if (respondida) {
+    const titulo = item.acerto
+      ? "**¡Correcto!**"
+      : `**Incorrecto.** La opción correcta era **${item.opciones[item.indice_correcta]}**.`;
+    const resumenFinal =
+      qz.respondidas >= meta && !enCola
+        ? `\n\n---\n**Quiz completado:** Obtuviste **${qz.aciertos} de ${cargadas}** aciertos (\`${Math.round((qz.aciertos / cargadas) * 100)}%\`).`
+        : "";
+    renderMd(result, `${titulo}\n\n${item.explicacion || ""}${resumenFinal}`);
+  } else {
+    result.innerHTML = "";
+  }
+}
+
 async function generateQuiz() {
-  $("quiz-stem").innerHTML = `<p class="shimmer">Generando pregunta con 4 opciones…</p>`;
+  const totalMeta = Number($("quiz-count")?.value || 5);
+  const tema = $("quiz-topic").value.trim();
+  const dificultad = $("quiz-diff").value;
+  const runToken = ++state.quizRunToken;
+
+  $("quiz-toolbar").hidden = true;
+  $("quiz-stem").innerHTML = `<p class="shimmer">Generando pregunta 1 de ${totalMeta}…</p>`;
   $("quiz-options").hidden = true;
   $("quiz-result").innerHTML = "";
+  $("btn-gen-quiz").disabled = true;
 
+  let quizSesion = null;
   try {
-    const q = await api("/api/quiz", {
+    // 1. Generar de inmediato la Pregunta 1 para que el usuario pueda empezar a responder sin esperar las demás
+    const r1 = await api("/api/quiz", {
       method: "POST",
       body: JSON.stringify({
-        tema: $("quiz-topic").value.trim(),
-        dificultad: $("quiz-diff").value,
+        tema,
+        dificultad,
+        cantidad: 1,
+        total_esperado: totalMeta,
         proveedor: state.cfg.proveedor,
         modelo: state.cfg.modelo,
         api_key: state.cfg.key || null,
       }),
     });
-    state.quizActual = q;
-    renderMd($("quiz-stem"), `**${q.tema || "PLN"}**\n\n${q.pregunta}`);
+    if (runToken !== state.quizRunToken) return;
 
-    const box = $("quiz-options");
-    box.replaceChildren();
-    box.hidden = false;
-    (q.opciones || []).forEach((texto, idx) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "quiz-option-btn";
-      btn.textContent = texto;
-      btn.onclick = () => answerQuiz(idx, btn);
-      box.appendChild(btn);
-    });
+    quizSesion = r1.quiz || r1;
+    state.quizActual = quizSesion;
+    state.quizzes = r1.quizzes || state.quizzes;
+    state.quizIdx = 0;
+    state.quizGenerandoId = totalMeta > 1 ? quizSesion.id : null;
+    $("btn-gen-quiz").disabled = false;
+    renderQuizSession();
+    renderProgress();
   } catch (e) {
     $("quiz-stem").innerHTML = `<p style="color:var(--destructive);">${esc(e.message)}</p>`;
+    $("btn-gen-quiz").disabled = false;
+    return;
+  }
+
+  // 2. Generar las preguntas restantes (2..totalMeta) en segundo plano con pausa entre cada una
+  for (let num = 2; num <= totalMeta; num++) {
+    await esperar(2200);
+    if (runToken !== state.quizRunToken) return;
+
+    let exito = false;
+    for (let intento = 0; intento < 2 && !exito; intento++) {
+      if (intento > 0) await esperar(2500);
+      if (runToken !== state.quizRunToken) return;
+      try {
+        const rn = await api("/api/quiz", {
+          method: "POST",
+          body: JSON.stringify({
+            tema,
+            dificultad,
+            cantidad: 1,
+            quiz_id: quizSesion.id,
+            total_esperado: totalMeta,
+            proveedor: state.cfg.proveedor,
+            modelo: state.cfg.modelo,
+            api_key: state.cfg.key || null,
+          }),
+        });
+        if (runToken !== state.quizRunToken) return;
+        const actualizado = rn.quiz || rn;
+        state.quizzes = rn.quizzes || state.quizzes;
+        // Conservar selección local si el usuario estaba en otra pregunta del mismo quiz
+        if (state.quizActual?.id === quizSesion.id) {
+          state.quizActual = actualizado;
+        }
+        quizSesion = actualizado;
+        exito = true;
+        renderQuizSession();
+        renderProgress();
+      } catch {
+        // Si falla el primer intento por saturación 503/429, el bucle reintenta tras 2.5s
+      }
+    }
+  }
+
+  if (runToken === state.quizRunToken) {
+    state.quizGenerandoId = null;
+    if (state.quizActual?.id === quizSesion.id) {
+      state.quizActual.total_esperado = state.quizActual.preguntas.length;
+    }
+    renderQuizSession();
+    renderProgress();
   }
 }
 
-async function answerQuiz(idxElegido, btnElegido) {
-  const q = state.quizActual;
-  if (!q) return;
-  const acerto = idxElegido === q.indice_correcta;
+async function answerQuiz(idxElegido) {
+  const qz = state.quizActual;
+  if (!qz || !qz.preguntas) return;
+  const item = qz.preguntas[state.quizIdx];
+  if (!item || (item.elegida !== null && item.elegida !== undefined)) return;
 
-  Array.from($("quiz-options").children).forEach((b, i) => {
-    b.disabled = true;
-    if (i === q.indice_correcta) b.dataset.state = "correct";
-    else if (b === btnElegido && !acerto) b.dataset.state = "wrong";
-  });
+  const acerto = idxElegido === item.indice_correcta;
+  item.elegida = idxElegido;
+  item.acerto = acerto;
+  qz.respondidas = qz.preguntas.filter((p) => p.elegida !== null && p.elegida !== undefined).length;
+  qz.aciertos = qz.preguntas.filter((p) => p.acerto === true).length;
 
-  const titulo = acerto ? "**¡Correcto!**" : `**Incorrecto.** La opción correcta era **${q.opciones[q.indice_correcta]}**.`;
-  renderMd($("quiz-result"), `${titulo}\n\n${q.explicacion || ""}`);
+  renderQuizSession();
 
   const r = await api("/api/quiz/answer", {
     method: "POST",
-    body: JSON.stringify({ tema: q.tema || "PLN", acerto }),
+    body: JSON.stringify({
+      tema: item.tema || qz.tema || "PLN",
+      acerto,
+      quiz_id: qz.id,
+      pregunta_idx: state.quizIdx,
+      elegida: idxElegido,
+    }),
   });
   state.progreso = r.progreso;
+  if (r.quiz) state.quizActual = r.quiz;
+  if (r.quizzes) state.quizzes = r.quizzes;
+  renderQuizSession();
   renderProgress();
 }
 
@@ -830,6 +1110,18 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   $("btn-gen-quiz").onclick = generateQuiz;
+  $("btn-quiz-prev").onclick = () => {
+    if (state.quizActual && state.quizIdx > 0) {
+      state.quizIdx -= 1;
+      renderQuizSession();
+    }
+  };
+  $("btn-quiz-next").onclick = () => {
+    if (state.quizActual && state.quizIdx < (state.quizActual.preguntas?.length || 1) - 1) {
+      state.quizIdx += 1;
+      renderQuizSession();
+    }
+  };
 
   $("set-provider").onchange = (e) => {
     state.cfg.proveedor = e.target.value;

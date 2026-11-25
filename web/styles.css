@@ -680,7 +680,69 @@ dialog.apple-modal[open]:where(:not([data-closing]))::backdrop {
   font-weight: 500;
 }
 
-/* ==================== QUIZ 4 OPCIONES (GRILLA 2x2) ==================== */
+/* ==================== QUIZ 4 OPCIONES (MULTI-PREGUNTA Y REGISTRO) ==================== */
+
+.quiz-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: var(--surface-muted);
+}
+
+.quiz-steps {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.quiz-step-btn {
+  min-width: 30px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 9999px;
+  background: var(--surface-elevated);
+  border: 1.5px solid var(--border);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.quiz-step-btn[data-current="true"] {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 2px var(--brand-subtle);
+  color: var(--foreground);
+}
+
+.quiz-step-btn[data-status="correct"] {
+  border-color: var(--success);
+  background: var(--success-subtle);
+  color: var(--success);
+}
+
+.quiz-step-btn[data-status="wrong"] {
+  border-color: var(--destructive);
+  background: var(--destructive-subtle);
+  color: var(--destructive);
+}
+
+.quiz-step-btn[data-status="pending"] {
+  border-style: dashed;
+  opacity: 0.55;
+  cursor: default;
+}
+
+.quiz-toolbar-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 
 .quiz-options-grid {
   display: grid;
@@ -700,6 +762,10 @@ dialog.apple-modal[open]:where(:not([data-closing]))::backdrop {
   transition: border-color 0.14s ease, background-color 0.14s ease, transform 0.12s var(--ease-out);
 }
 
+.quiz-option-btn p {
+  margin: 0;
+}
+
 .quiz-option-btn:hover:not(:disabled) {
   border-color: var(--brand);
   background: var(--brand-subtle);
@@ -716,6 +782,39 @@ dialog.apple-modal[open]:where(:not([data-closing]))::backdrop {
   border-color: var(--destructive);
   background: var(--destructive-subtle);
   color: var(--destructive);
+}
+
+.quiz-history-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-muted);
+  font-size: 13px;
+}
+
+.quiz-history-row + .quiz-history-row {
+  margin-top: 8px;
+}
+
+.quiz-history-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.quiz-history-title {
+  font-weight: 600;
+  color: var(--foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quiz-history-sub {
+  font-size: 12px;
+  color: var(--text-muted);
 }
 
 /* ==================== HERRAMIENTAS ==================== */

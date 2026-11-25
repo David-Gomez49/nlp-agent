@@ -149,6 +149,7 @@ class SimpleRAG:
         estado.setdefault("chats", [])
         estado.setdefault("uso", [])
         estado.setdefault("tools_inactivas", [])
+        estado.setdefault("quizzes", [])
         # Migración: antes había una sola conversación guardada en "chat"
         mensajes = estado.pop("chat", [])
         if mensajes:
@@ -247,14 +248,127 @@ class SimpleRAG:
             for i in mejores
         ]
 
-    def registrar_quiz(self, tema: str, acerto: bool) -> Dict[str, Any]:
-        prog = self.state.setdefault("progreso", {})
-        entry = prog.setdefault(tema, {"aciertos": 0, "fallos": 0})
-        if acerto:
-            entry["aciertos"] += 1
-        else:
-            entry["fallos"] += 1
+    # ---- Quizzes de múltiples preguntas y progreso por tema ----
+
+    def _normalizar_pregunta_quiz(self, p: Dict[str, Any], numero: int, tema_default: str) -> Dict[str, Any]:
+        opciones = list(p.get("opciones", []))[:4]
+        while len(opciones) < 4:
+            opciones.append(f"Opción {len(opciones) + 1}")
+        ind = int(p.get("indice_correcta", 0))
+        if ind < 0 or ind > 3:
+            ind = 0
+        return {
+            "numero": numero,
+            "tema": (p.get("tema") or tema_default or "PLN").strip(),
+            "pregunta": p.get("pregunta", "").strip(),
+            "opciones": opciones,
+            "indice_correcta": ind,
+            "explicacion": p.get("explicacion", "").strip(),
+            "elegida": p.get("elegida"),
+            "acerto": p.get("acerto"),
+        }
+
+    def guardar_quiz(
+        self,
+        tema: str,
+        dificultad: str,
+        preguntas: List[Dict[str, Any]],
+        quiz_id: str | None = None,
+        total_esperado: int | None = None,
+    ) -> Dict[str, Any]:
+        """Crea o reemplaza una sesión de quiz (puede crecer progresivamente hasta total_esperado)."""
+        qid = quiz_id or f"q{int(datetime.now().timestamp() * 1000)}"
+        fecha = datetime.now().isoformat(timespec="seconds")
+        items = [
+            self._normalizar_pregunta_quiz(p, idx + 1, tema)
+            for idx, p in enumerate(preguntas)
+        ]
+
+        respondidas = sum(1 for x in items if x["elegida"] is not None)
+        aciertos = sum(1 for x in items if x["acerto"] is True)
+        meta = max(int(total_esperado or len(items)), len(items))
+        quiz_obj = {
+            "id": qid,
+            "fecha": fecha,
+            "tema": (tema or items[0]["tema"] if items else "PLN").strip(),
+            "dificultad": dificultad,
+            "total": len(items),
+            "total_esperado": meta,
+            "respondidas": respondidas,
+            "aciertos": aciertos,
+            "preguntas": items,
+        }
+        quizzes = [q for q in self.state.setdefault("quizzes", []) if q["id"] != qid]
+        self.state["quizzes"] = [quiz_obj] + quizzes
         self.guardar()
+        return quiz_obj
+
+    def agregar_preguntas_quiz(
+        self,
+        quiz_id: str,
+        nuevas_preguntas: List[Dict[str, Any]],
+    ) -> Dict[str, Any] | None:
+        """Agrega nuevas preguntas a un quiz existente que se está generando en segundo plano."""
+        q_obj = self.leer_quiz(quiz_id)
+        if not q_obj:
+            return None
+        actuales = q_obj.setdefault("preguntas", [])
+        tema_base = q_obj.get("tema") or "PLN"
+        for p in nuevas_preguntas:
+            actuales.append(self._normalizar_pregunta_quiz(p, len(actuales) + 1, tema_base))
+        q_obj["total"] = len(actuales)
+        q_obj["total_esperado"] = max(int(q_obj.get("total_esperado") or len(actuales)), len(actuales))
+        q_obj["respondidas"] = sum(1 for x in actuales if x["elegida"] is not None)
+        q_obj["aciertos"] = sum(1 for x in actuales if x["acerto"] is True)
+        self.guardar()
+        return q_obj
+
+    def leer_quiz(self, quiz_id: str) -> Dict[str, Any] | None:
+        return next((q for q in self.state.get("quizzes", []) if q["id"] == quiz_id), None)
+
+    def eliminar_quiz(self, quiz_id: str) -> None:
+        self.state["quizzes"] = [q for q in self.state.get("quizzes", []) if q["id"] != quiz_id]
+        self.guardar()
+
+    def registrar_quiz(
+        self,
+        tema: str,
+        acerto: bool,
+        quiz_id: str | None = None,
+        pregunta_idx: int | None = None,
+        elegida: int | None = None,
+    ) -> Dict[str, Any]:
+        """Registra una respuesta en el progreso por tema y dentro del quiz guardado (sin duplicar)."""
+        prog = self.state.setdefault("progreso", {})
+        ya_respondida = False
+
+        if quiz_id is not None and pregunta_idx is not None:
+            q_obj = self.leer_quiz(quiz_id)
+            if q_obj and 0 <= pregunta_idx < len(q_obj["preguntas"]):
+                item = q_obj["preguntas"][pregunta_idx]
+                if item.get("elegida") is not None:
+                    ya_respondida = True
+                else:
+                    ind_corr = int(item.get("indice_correcta", 0))
+                    if elegida is not None:
+                        acerto = int(elegida) == ind_corr
+                        item["elegida"] = int(elegida)
+                    else:
+                        item["elegida"] = ind_corr if acerto else -1
+                    item["acerto"] = bool(acerto)
+                    tema = item.get("tema") or tema
+                    q_obj["respondidas"] = sum(1 for x in q_obj["preguntas"] if x["elegida"] is not None)
+                    q_obj["aciertos"] = sum(1 for x in q_obj["preguntas"] if x["acerto"] is True)
+
+        if not ya_respondida:
+            clave_tema = (tema or "PLN").strip()
+            entry = prog.setdefault(clave_tema, {"aciertos": 0, "fallos": 0})
+            if acerto:
+                entry["aciertos"] += 1
+            else:
+                entry["fallos"] += 1
+            self.guardar()
+
         return prog
 
     # ---- Chats (el más reciente va primero) ----

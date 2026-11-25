@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import re
@@ -106,17 +107,29 @@ def crear_modelo(
 
 
 def medir_uso(llm) -> Dict[str, int]:
-    """Envuelve `llm.generate` para contar llamadas, errores y tokens que reporta la API."""
+    """Envuelve `llm.generate` con reintento automático ante 503/429 y conteo de llamadas/tokens."""
     uso = {"llamadas": 0, "errores": 0, "entrada": 0, "salida": 0}
     generate_original = llm.generate
 
     def generate_medido(*args, **kwargs):
-        uso["llamadas"] += 1
-        try:
-            mensaje = generate_original(*args, **kwargs)
-        except Exception:
+        ultimo_exc = None
+        for intento in range(3):
+            uso["llamadas"] += 1
+            try:
+                mensaje = generate_original(*args, **kwargs)
+                break
+            except Exception as exc:
+                ultimo_exc = exc
+                txt = str(exc).lower()
+                if intento < 2 and any(k in txt for k in ("503", "429", "overloaded", "unavailable", "rate")):
+                    time.sleep(1.5 * (intento + 1))
+                    continue
+                uso["errores"] += 1
+                raise
+        else:
             uso["errores"] += 1
-            raise
+            raise ultimo_exc
+
         if mensaje.token_usage:
             entrada = mensaje.token_usage.input_tokens
             # total_tokens incluye los tokens de razonamiento, si el proveedor los reporta
@@ -191,7 +204,11 @@ def preguntar_agente(
         )
 
     try:
-        respuesta = str(agente.run(f"{contexto_hist}\n\nPregunta del estudiante:\n{pregunta}")).strip()
+        resultado = agente.run(f"{contexto_hist}\n\nPregunta del estudiante:\n{pregunta}")
+        if isinstance(resultado, (dict, list)):
+            respuesta = json.dumps(resultado, ensure_ascii=False)
+        else:
+            respuesta = str(resultado).strip()
     finally:  # también se registra si la API falla
         latencia = round(time.perf_counter() - t0, 2)
         RAG.registrar_uso(
@@ -228,38 +245,123 @@ def generar_guia(
     return preguntar_agente(prompts.get(tipo, prompts["resumen"]), proveedor, modelo, api_key, tipo="guia")
 
 
+def _extraer_preguntas_json(raw: Any) -> List[Dict[str, Any]]:
+    """Extrae una lista de preguntas de 4 opciones desde dict/list de Python o respuesta JSON."""
+    if isinstance(raw, dict):
+        if isinstance(raw.get("preguntas"), list):
+            return [p for p in raw["preguntas"] if isinstance(p, dict)]
+        if "pregunta" in raw and "opciones" in raw:
+            return [raw]
+    if isinstance(raw, list):
+        return [p for p in raw if isinstance(p, dict)]
+
+    limpio = re.sub(r"```(?:json|python)?\s*([\s\S]*?)```", r"\1", str(raw or "")).strip()
+
+    for patron in (r"\{[\s\S]*\}", r"\[[\s\S]*\]"):
+        m = re.search(patron, limpio)
+        if not m:
+            continue
+        fragmento = m.group(0)
+        fragmento_escaped = re.sub(r'\\(?!["\\/bfnrtu])', r"\\\\", fragmento)
+        for cand in (fragmento, fragmento_escaped):
+            for parser in (json.loads, ast.literal_eval):
+                try:
+                    data = parser(cand)
+                except Exception:
+                    continue
+                if isinstance(data, dict):
+                    if isinstance(data.get("preguntas"), list):
+                        return [p for p in data["preguntas"] if isinstance(p, dict)]
+                    if "pregunta" in data and "opciones" in data:
+                        return [data]
+                elif isinstance(data, list):
+                    return [p for p in data if isinstance(p, dict)]
+
+    raise ValueError("El modelo no devolvió un formato válido para el quiz. Intenta nuevamente.")
+
+
 def generar_quiz_4_opciones(
     tema: str = "",
     dificultad: str = "intermedio",
+    cantidad: int = 1,
     proveedor: str = "gemini",
     modelo: Optional[str] = None,
     api_key: Optional[str] = None,
+    quiz_id: Optional[str] = None,
+    total_esperado: Optional[int] = None,
 ) -> Dict[str, Any]:
-    """Genera 1 pregunta de selección múltiple (4 opciones, 1 correcta) verificada con Python."""
-    # Si no se indica tema, prioriza el tema con más fallos en estado.json
-    tema_elegido = tema.strip()
+    """Genera 1 o X preguntas nuevas de selección múltiple (4 opciones) y las crea o agrega a un quiz."""
+    t0 = time.perf_counter()
+    n = max(1, min(int(cantidad or 1), 15))
+
+    quiz_existente = RAG.leer_quiz(quiz_id) if quiz_id else None
+    ya_creadas = [p.get("pregunta", "") for p in (quiz_existente or {}).get("preguntas", [])]
+
+    # Si no se indica tema, prioriza los temas con más fallos en estado.json
+    tema_elegido = tema.strip() or (quiz_existente.get("tema", "") if quiz_existente else "")
     if not tema_elegido and RAG.state.get("progreso"):
-        peor = max(
+        ordenados = sorted(
             RAG.state["progreso"].items(),
             key=lambda kv: kv[1].get("fallos", 0) - kv[1].get("aciertos", 0),
+            reverse=True,
         )
-        if peor[1].get("fallos", 0) > 0:
-            tema_elegido = peor[0]
+        debiles = [k for k, v in ordenados if v.get("fallos", 0) > 0][:3]
+        if debiles:
+            tema_elegido = ", ".join(debiles)
+
+    foco = tema_elegido or "conceptos principales de las fuentes activas"
+    hits = RAG.buscar(foco, top_k=12)
+    if hits and ya_creadas:
+        # Rota los fragmentos por pregunta para que cada pregunta aborde un bloque distinto
+        idx_foco = (len(ya_creadas) * 2) % len(hits)
+        hits = hits[idx_foco:] + hits[:idx_foco]
+    contexto_fuentes = "\n\n".join(f"{h['cita']}\n{h['texto'][:750]}" for h in hits[:3])
+
+    evitar_txt = ""
+    if ya_creadas:
+        lista_previas = "\n".join(f"- {q}" for q in ya_creadas[-8:])
+        evitar_txt = f"\nNO repitas ninguna de estas preguntas ya generadas en esta sesión:\n{lista_previas}\n"
 
     prompt = (
-        f"Consulta `buscar_en_fuentes` sobre '{tema_elegido or 'conceptos principales de PLN'}' "
-        f"y crea UNA pregunta de selección múltiple de dificultad '{dificultad}'. "
-        "Si es numérica, verifica el resultado exacto con `calculadora_pln` o Python. "
-        "Devuelve ÚNICAMENTE un objeto JSON válido con exactamente estas claves:\n"
-        '{"tema": "nombre corto", "pregunta": "enunciado claro", '
+        f"Eres MentorPLN. Usando únicamente estos fragmentos de las fuentes activas sobre '{foco}':\n\n"
+        f"{contexto_fuentes}\n"
+        f"{evitar_txt}\n"
+        f"Crea exactamente {n} pregunta(s) nueva(s) de selección múltiple de dificultad '{dificultad}'. "
+        "Cada pregunta debe tener exactamente 4 opciones ('A) ...', 'B) ...', 'C) ...', 'D) ...') "
+        "y 1 sola correcta (`indice_correcta` entre 0 y 3). "
+        "No uses barras invertidas complejas innecesarias dentro del JSON. "
+        "Devuelve ÚNICAMENTE un JSON válido (sin texto adicional) con esta estructura exacta:\n"
+        '{"preguntas": [\n'
+        '  {"tema": "subtema corto", "pregunta": "enunciado claro", '
         '"opciones": ["A) ...", "B) ...", "C) ...", "D) ..."], '
-        '"indice_correcta": 0, "explicacion": "justificación breve con cita"}'
+        '"indice_correcta": 0, "explicacion": "justificación breve con cita [Fuente: ...]"}\n'
+        "]}"
     )
-    res = preguntar_agente(prompt, proveedor, modelo, api_key, tipo="quiz")
-    raw = res["respuesta"]
-    match = re.search(r"\{[\s\S]*\}", raw)
-    if not match:
-        raise ValueError("El modelo no devolvió un JSON válido para el quiz. Intenta nuevamente.")
-    quiz = json.loads(match.group(0))
-    quiz["indice_correcta"] = int(quiz.get("indice_correcta", 0))
-    return quiz
+
+    llm = crear_modelo(proveedor, modelo, api_key)
+    uso = medir_uso(llm)
+    try:
+        msg = llm.generate([{"role": "user", "content": prompt}])
+        raw = getattr(msg, "content", None) or str(msg)
+    finally:
+        latencia = round(time.perf_counter() - t0, 2)
+        RAG.registrar_uso(
+            {"tipo": "quiz", "chat_id": None, "modelo": llm.model_id, "latencia": latencia, **uso}
+        )
+
+    preguntas = _extraer_preguntas_json(raw)[:n]
+    if not preguntas:
+        raise ValueError("No se pudieron extraer preguntas válidas del modelo.")
+
+    if quiz_existente and quiz_id:
+        actualizado = RAG.agregar_preguntas_quiz(quiz_id, preguntas)
+        if actualizado:
+            return actualizado
+
+    return RAG.guardar_quiz(
+        tema=tema_elegido or preguntas[0].get("tema", "PLN"),
+        dificultad=dificultad,
+        preguntas=preguntas,
+        quiz_id=quiz_id,
+        total_esperado=total_esperado or n,
+    )
