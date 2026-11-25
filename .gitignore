@@ -11,7 +11,5 @@ storage/
 test/
 resultados/
 docs/
-data/
 datos/
 .interface-design/
-tests/
