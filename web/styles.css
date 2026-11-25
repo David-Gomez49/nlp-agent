@@ -70,6 +70,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 button { border: none; background: transparent; cursor: pointer; }
 :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .tabular { font-variant-numeric: tabular-nums; }
+/* El atributo hidden gana sobre los display:flex/grid de cada componente */
+[hidden]:not([hidden="until-found"]) { display: none !important; }
 
 /* ==================== SHELL MINIMALISTA ==================== */
 
@@ -161,13 +163,33 @@ button { border: none; background: transparent; cursor: pointer; }
   padding: 0;
 }
 
-.conv-del { opacity: 0; }
+.conv-del {
+  opacity: 0;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.conv-del svg { width: 13px; height: 13px; stroke-width: 1.85; }
+.conv-del:hover { color: var(--foreground); }
+.conv-del[data-confirm="true"] { opacity: 1; color: var(--destructive); font-weight: 600; }
+@media (hover: none) { .conv-del { opacity: 1; } }
 .conv-item:hover .conv-del, .conv-item:focus-within .conv-del { opacity: 1; }
+
+.sidebar-nav, .conv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
 
 .sidebar-footer {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   padding-top: 8px;
   border-top: 1px solid var(--border-subtle);
 }
@@ -175,13 +197,23 @@ button { border: none; background: transparent; cursor: pointer; }
 .menu-row-btn {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
   height: 34px;
   padding-inline: 10px;
   border-radius: 8px;
   font-size: 13px;
   font-weight: 500;
   color: var(--text-secondary);
+}
+
+.menu-row-btn svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .menu-row-btn:hover { background: var(--hover-muted); color: var(--foreground); }
@@ -290,6 +322,9 @@ button { border: none; background: transparent; cursor: pointer; }
   padding-inline: 20px;
   border-bottom: 1px solid var(--border-subtle);
 }
+
+.top-title { font-size: 14px; font-weight: 600; }
+.top-bar .chip { white-space: nowrap; }
 
 .mobile-toggle { display: none; }
 
@@ -585,10 +620,6 @@ dialog.apple-modal[open]:where(:not([data-closing]))::backdrop {
   border: 1px solid var(--border-subtle);
 }
 
-.upload-progress-wrap[hidden] {
-  display: none;
-}
-
 .upload-progress-head {
   display: flex;
   align-items: center;
@@ -690,8 +721,94 @@ dialog.apple-modal[open]:where(:not([data-closing]))::backdrop {
   color: var(--destructive);
 }
 
+/* ==================== MÉTRICAS DE USO ==================== */
+
+.usage-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.usage-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.usage-tile {
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--surface-muted);
+}
+.usage-tile span { display: block; font-size: 12px; color: var(--text-muted); }
+.usage-tile strong {
+  display: block;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.03em;
+}
+
+.usage-cap {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.usage-chart {
+  display: flex;
+  gap: 2px;
+  height: 104px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* La columna completa recibe el hover; la barra es solo el hijo pintado */
+.usage-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+}
+.usage-col i {
+  width: 100%;
+  max-width: 24px;
+  border-radius: 4px 4px 0 0;
+  background: var(--brand);
+}
+.usage-col:hover i { opacity: 0.75; }
+.usage-col b { font-size: 11px; font-weight: 500; color: var(--text-secondary); white-space: nowrap; }
+
+.usage-axis {
+  display: flex;
+  justify-content: space-between;
+  padding-top: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.usage-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.usage-table + .usage-table { margin-top: 18px; }
+.usage-table th { font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.usage-table th, .usage-table td {
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: right;
+  width: 22%;
+}
+.usage-table th:first-child, .usage-table td:first-child {
+  width: 56%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
 /* Tooltip propio Tip y Toast */
 .apple-tip {
+  margin: 0;
+  border: none;
+  inset: auto;
   position: fixed;
   z-index: 9999;
   pointer-events: none;
@@ -732,5 +849,7 @@ dialog.apple-modal[open]:where(:not([data-closing]))::backdrop {
   }
   .sidebar[data-open="true"] { transform: translateX(0); }
   .mobile-toggle { display: inline-grid; }
+  .top-title { display: none; }
+  #top-model-pill { display: block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
   .grid-2col, .quiz-options-grid { grid-template-columns: 1fr; }
 }

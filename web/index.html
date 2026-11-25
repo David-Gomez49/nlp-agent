@@ -15,30 +15,36 @@
     <aside class="sidebar" id="sidebar" aria-label="Navegación">
       <div class="sidebar-top">
         <span class="brand-title">MentorPLN</span>
-        <button type="button" class="icon-btn" id="btn-clear-chat" aria-label="Limpiar chat" data-tip="Nuevo chat">
+        <button type="button" class="icon-btn" id="btn-new-chat" aria-label="Nuevo chat" data-tip="Nuevo chat">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 5v14M5 12h14"/></svg>
         </button>
       </div>
 
-      <div class="conv-scroll" style="justify-content: flex-start; gap: 4px; padding-top: 6px;">
+      <nav class="sidebar-nav">
         <button type="button" class="menu-row-btn" id="open-sources-btn">
-          <span>Fuentes y Guía</span>
-          <span class="tabular" id="sidebar-src-badge" style="font-size: 11.5px; color: var(--text-muted);">0</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4"/></svg>
+          Fuentes
         </button>
         <button type="button" class="menu-row-btn" id="open-quiz-btn">
-          <span>Quiz (4 opciones)</span>
-          <span style="font-size: 11.5px; color: var(--text-muted);">Test</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/></svg>
+          Quiz
         </button>
-        <button type="button" class="menu-row-btn" id="open-settings-btn">
-          <span>Ajustes e IA</span>
-          <span id="sidebar-provider-badge" style="font-size: 11.5px; color: var(--text-muted);">Gemini</span>
-        </button>
+      </nav>
+
+      <div class="conv-scroll">
+        <span class="section-cap" id="chats-cap">Chats</span>
+        <div class="conv-list" id="chats-list"></div>
       </div>
 
       <div class="sidebar-footer">
-        <span style="font-size: 11.5px; color: var(--text-muted); padding: 4px 8px;">
-          Agente ReAct · smolagents
-        </span>
+        <button type="button" class="menu-row-btn" id="open-usage-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M5 20v-6M12 20V4M19 20v-9"/></svg>
+          Métricas
+        </button>
+        <button type="button" class="menu-row-btn" id="open-settings-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg>
+          Ajustes
+        </button>
       </div>
     </aside>
 
@@ -49,7 +55,7 @@
           <button type="button" class="icon-btn mobile-toggle" id="btn-mobile-menu" aria-label="Menú" data-tip="Menú">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
           </button>
-          <span style="font-size: 14px; font-weight: 600;">Tutor Académico PLN</span>
+          <span class="top-title">Tutor Académico PLN</span>
         </div>
 
         <div style="display: flex; align-items: center; gap: 8px;">
@@ -58,6 +64,9 @@
           </button>
           <button type="button" class="chip" id="top-model-pill" aria-label="Cambiar modelo">
             Gemini
+          </button>
+          <button type="button" class="icon-btn" id="chat-usage-btn" aria-label="Métricas de este chat" data-tip="Métricas de este chat" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><path d="M5 20v-6M12 20V4M19 20v-9"/></svg>
           </button>
         </div>
       </header>
@@ -288,7 +297,33 @@
     </div>
   </dialog>
 
-  <div id="apple-tip" class="apple-tip" role="tooltip"></div>
+  <!-- ==================== MODAL 5: MÉTRICAS DE USO ==================== -->
+  <dialog id="modal-usage" class="apple-modal sm-modal" closedby="any" aria-labelledby="title-usage">
+    <div class="modal-hdr">
+      <h1 id="title-usage">Métricas</h1>
+      <div style="display: flex; align-items: center; gap: 6px;">
+        <button type="button" class="chip range-btn" data-days="1">Hoy</button>
+        <button type="button" class="chip range-btn" data-days="7">7 días</button>
+        <button type="button" class="chip range-btn" data-days="30">30 días</button>
+        <button type="button" class="icon-btn" data-close="modal-usage" aria-label="Cerrar" data-tip="Cerrar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="modal-content">
+      <div class="panel-pad usage-panel">
+        <div class="usage-tiles tabular" id="usage-tiles"></div>
+        <section id="usage-chart-box">
+          <h2 class="usage-cap" id="usage-cap"></h2>
+          <div class="usage-chart tabular" id="usage-chart"></div>
+          <div class="usage-axis tabular" id="usage-axis"></div>
+        </section>
+        <section id="usage-tables" class="tabular"></section>
+      </div>
+    </div>
+  </dialog>
+
+  <div id="apple-tip" class="apple-tip" role="tooltip" popover="manual"></div>
   <div id="toast-box" class="toast-box" aria-live="polite"></div>
 
   <script type="module" src="/static/app.js"></script>

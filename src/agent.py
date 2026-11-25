@@ -19,8 +19,8 @@ load_dotenv(PROJECT_ROOT / ".env")
 PROVEEDORES: Dict[str, Dict[str, Any]] = {
     "gemini": {
         "nombre": "Google Gemini",
-        "modelo_default": "gemini-4-hydrogen",
-        "modelos": ["gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-4-argon", "gemma-4-31b-it"],
+        "modelo_default": "gemini-3.5-flash-lite",
+        "modelos": ["gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-4-argon", "gemma-4-31b-it"],
         "api_base": "https://generativelanguage.googleapis.com/v1beta/openai/",
         "env": "GEMINI_API_KEY",
     },
@@ -86,7 +86,7 @@ def crear_modelo(
     cfg = PROVEEDORES[clave]
     model_id = (modelo or cfg["modelo_default"]).strip()
     if clave == "gemini" and model_id.startswith(("gemini-1.5", "gemini-2.0", "gemini-2.5")):
-        model_id = "gemini-4-hydrogen"
+        model_id = cfg["modelo_default"]
 
     key = (api_key or "").strip() or (
         (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY"))
@@ -103,6 +103,31 @@ def crear_modelo(
         )
 
     return OpenAIServerModel(model_id=model_id, api_base=cfg["api_base"], api_key=key)
+
+
+def medir_uso(llm) -> Dict[str, int]:
+    """Envuelve `llm.generate` para contar llamadas, errores y tokens que reporta la API."""
+    uso = {"llamadas": 0, "errores": 0, "entrada": 0, "salida": 0}
+    generate_original = llm.generate
+
+    def generate_medido(*args, **kwargs):
+        uso["llamadas"] += 1
+        try:
+            mensaje = generate_original(*args, **kwargs)
+        except Exception:
+            uso["errores"] += 1
+            raise
+        if mensaje.token_usage:
+            entrada = mensaje.token_usage.input_tokens
+            # total_tokens incluye los tokens de razonamiento, si el proveedor los reporta
+            crudo = getattr(mensaje.raw, "usage", None)
+            total = getattr(crudo, "total_tokens", None) or mensaje.token_usage.total_tokens
+            uso["entrada"] += entrada
+            uso["salida"] += total - entrada
+        return mensaje
+
+    llm.generate = generate_medido
+    return uso
 
 
 def _resumir_traza(agent: CodeAgent) -> tuple[int, str]:
@@ -124,18 +149,22 @@ def preguntar_agente(
     modelo: Optional[str] = None,
     api_key: Optional[str] = None,
     historial: Optional[List[Dict[str, str]]] = None,
+    tipo: str = "chat",
+    chat_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Ejecuta el CodeAgent ReAct y devuelve respuesta, pasos y traza resumida."""
+    """Ejecuta el CodeAgent ReAct, registra su uso y devuelve respuesta, pasos y traza."""
     t0 = time.perf_counter()
     if es_prompt_injection(pregunta):
         return {
             "respuesta": "Solicitud bloqueada por el guardarraíl de seguridad (prompt injection detectado).",
             "pasos_usados": 1,
             "traza_resumida": "Bloqueo preventivo antes de ejecutar herramientas.",
+            "tokens": 0,
             "latencia": round(time.perf_counter() - t0, 2),
         }
 
     llm = crear_modelo(proveedor, modelo, api_key)
+    uso = medir_uso(llm)
     agente = CodeAgent(
         tools=TOOLS,
         model=llm,
@@ -152,13 +181,20 @@ def preguntar_agente(
             f"{m['role']}: {m['content'][:220]}" for m in ultimos
         )
 
-    respuesta = str(agente.run(f"{contexto_hist}\n\nPregunta del estudiante:\n{pregunta}")).strip()
+    try:
+        respuesta = str(agente.run(f"{contexto_hist}\n\nPregunta del estudiante:\n{pregunta}")).strip()
+    finally:  # también se registra si la API falla
+        latencia = round(time.perf_counter() - t0, 2)
+        RAG.registrar_uso(
+            {"tipo": tipo, "chat_id": chat_id, "modelo": llm.model_id, "latencia": latencia, **uso}
+        )
     pasos, traza = _resumir_traza(agente)
     return {
         "respuesta": respuesta,
         "pasos_usados": pasos,
         "traza_resumida": traza,
-        "latencia": round(time.perf_counter() - t0, 2),
+        "latencia": latencia,
+        "tokens": uso["entrada"] + uso["salida"],
     }
 
 
@@ -173,7 +209,7 @@ def generar_guia(
         "guia": "Usa tus herramientas sobre las fuentes activas para redactar una Guía de Estudio con conceptos clave, fórmulas y 4 preguntas de repaso.",
         "faq": "Crea 5 preguntas frecuentes (FAQ) con respuestas breves citando `[Fuente: ...]` sobre los documentos activos.",
     }
-    return preguntar_agente(prompts.get(tipo, prompts["resumen"]), proveedor, modelo, api_key)
+    return preguntar_agente(prompts.get(tipo, prompts["resumen"]), proveedor, modelo, api_key, tipo="guia")
 
 
 def generar_quiz_4_opciones(
@@ -203,7 +239,7 @@ def generar_quiz_4_opciones(
         '"opciones": ["A) ...", "B) ...", "C) ...", "D) ..."], '
         '"indice_correcta": 0, "explicacion": "justificación breve con cita"}'
     )
-    res = preguntar_agente(prompt, proveedor, modelo, api_key)
+    res = preguntar_agente(prompt, proveedor, modelo, api_key, tipo="quiz")
     raw = res["respuesta"]
     match = re.search(r"\{[\s\S]*\}", raw)
     if not match:

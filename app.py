@@ -1,4 +1,4 @@
-"""Backend FastAPI minimalista para MentorPLN (~110 líneas, solo 6 endpoints)."""
+"""Backend FastAPI minimalista para MentorPLN (fuentes, chats, guías, quiz y métricas)."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
 
 
 class SourcesAction(BaseModel):
-    action: str  # "toggle" | "note" | "delete" | "clear_chat"
+    action: str  # "toggle" | "note" | "delete"
     activas: Optional[List[str]] = None
     nombre: Optional[str] = None
     titulo: Optional[str] = None
@@ -30,6 +30,7 @@ class SourcesAction(BaseModel):
 
 
 class ChatRequest(BaseModel):
+    chat_id: str
     pregunta: str
     proveedor: str = "gemini"
     modelo: Optional[str] = None
@@ -66,7 +67,7 @@ def get_state() -> Dict[str, Any]:
     return {
         "proveedores": PROVEEDORES,
         "fuentes": RAG.resumen_fuentes(),
-        "chat": RAG.state.get("chat", []),
+        "chats": RAG.resumen_chats(),
         "progreso": RAG.state.get("progreso", {}),
     }
 
@@ -99,34 +100,57 @@ def manage_sources(req: SourcesAction) -> Dict[str, Any]:
         RAG.agregar_nota(req.titulo or "Apunte", req.texto)
     elif req.action == "delete" and req.nombre:
         RAG.eliminar_fuente(req.nombre)
-    elif req.action == "clear_chat":
-        RAG.state["chat"] = []
-        RAG.guardar()
-    return {"fuentes": RAG.resumen_fuentes(), "chat": RAG.state.get("chat", [])}
+    return {"fuentes": RAG.resumen_fuentes()}
+
+
+@app.get("/api/chats/{chat_id}")
+def leer_chat(chat_id: str) -> Dict[str, Any]:
+    chat = RAG.leer_chat(chat_id)
+    if chat is None:
+        raise HTTPException(status_code=404, detail="Ese chat no existe.")
+    return chat
+
+
+@app.delete("/api/chats/{chat_id}")
+def borrar_chat(chat_id: str) -> Dict[str, Any]:
+    RAG.eliminar_chat(chat_id)
+    return {"chats": RAG.resumen_chats()}
+
+
+@app.get("/api/uso")
+def uso() -> List[Dict[str, Any]]:
+    """Un registro por consulta al agente: fecha, tipo, chat, modelo, llamadas, tokens y latencia."""
+    return RAG.state["uso"]
 
 
 @app.post("/api/chat")
 def chat(req: ChatRequest) -> Dict[str, Any]:
     if not req.pregunta.strip():
         raise HTTPException(status_code=400, detail="La pregunta no puede estar vacía.")
-    historial = RAG.state.setdefault("chat", [])
+    chat_previo = RAG.leer_chat(req.chat_id)
+    historial = chat_previo["mensajes"] if chat_previo else []
     try:
-        res = preguntar_agente(req.pregunta, req.proveedor, req.modelo, req.api_key, historial)
+        res = preguntar_agente(
+            req.pregunta, req.proveedor, req.modelo, req.api_key, historial, chat_id=req.chat_id
+        )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
-    historial.append({"role": "user", "content": req.pregunta.strip()})
-    historial.append(
-        {
-            "role": "assistant",
-            "content": res["respuesta"],
-            "pasos": res["pasos_usados"],
-            "traza": res["traza_resumida"],
-            "latencia": res["latencia"],
-        }
+    chat_nuevo = RAG.agregar_mensajes(
+        req.chat_id,
+        [
+            {"role": "user", "content": req.pregunta.strip()},
+            {
+                "role": "assistant",
+                "content": res["respuesta"],
+                "pasos": res["pasos_usados"],
+                "traza": res["traza_resumida"],
+                "latencia": res["latencia"],
+                "tokens": res["tokens"],
+            },
+        ],
     )
-    RAG.guardar()
-    return {**res, "chat": historial}
+    return {"mensajes": chat_nuevo["mensajes"], "chats": RAG.resumen_chats()}
 
 
 @app.post("/api/guide")

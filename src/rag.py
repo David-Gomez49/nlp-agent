@@ -1,6 +1,6 @@
 """Motor simple de subida dinámica, anonimización y búsqueda híbrida (Embeddings + BM25).
 
-Todo el estado (fuentes activas, historial corto y progreso de quizzes) se guarda
+Todo el estado (fuentes, chats, progreso de quizzes y uso de la API) se guarda
 en un único archivo legible `datos/estado.json` sin necesidad de bases SQL complejas.
 """
 
@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -130,7 +131,7 @@ def _embed(textos: List[str], ligero: bool = False) -> np.ndarray:
 
 
 class SimpleRAG:
-    """Almacena fuentes dinámicas, historial de chat y progreso de quizzes en estado.json."""
+    """Almacena fuentes, chats, progreso de quizzes y métricas de uso en estado.json."""
 
     def __init__(self, state_file: Path = STATE_FILE, lightweight: bool = False) -> None:
         self.state_file = Path(state_file)
@@ -142,9 +143,18 @@ class SimpleRAG:
         self._reconstruir_indice()
 
     def _cargar_estado(self) -> Dict[str, Any]:
+        estado: Dict[str, Any] = {"fuentes": [], "progreso": {}}
         if self.state_file.exists():
-            return json.loads(self.state_file.read_text(encoding="utf-8"))
-        return {"fuentes": [], "chat": [], "progreso": {}}
+            estado = json.loads(self.state_file.read_text(encoding="utf-8"))
+        estado.setdefault("chats", [])
+        estado.setdefault("uso", [])
+        # Migración: antes había una sola conversación guardada en "chat"
+        mensajes = estado.pop("chat", [])
+        if mensajes:
+            estado["chats"].append(
+                {"id": "c0", "titulo": mensajes[0]["content"][:60], "mensajes": mensajes}
+            )
+        return estado
 
     def guardar(self) -> None:
         self.state_file.write_text(
@@ -245,6 +255,37 @@ class SimpleRAG:
             entry["fallos"] += 1
         self.guardar()
         return prog
+
+    # ---- Chats (el más reciente va primero) ----
+
+    def leer_chat(self, chat_id: str) -> Dict[str, Any] | None:
+        return next((c for c in self.state["chats"] if c["id"] == chat_id), None)
+
+    def agregar_mensajes(self, chat_id: str, nuevos: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """Agrega mensajes a un chat; si no existe lo crea usando la pregunta como título."""
+        chat = self.leer_chat(chat_id) or {
+            "id": chat_id,
+            "titulo": nuevos[0]["content"][:60],
+            "mensajes": [],
+        }
+        chat["mensajes"] += nuevos
+        self.state["chats"] = [chat] + [c for c in self.state["chats"] if c["id"] != chat_id]
+        self.guardar()
+        return chat
+
+    def eliminar_chat(self, chat_id: str) -> None:
+        self.state["chats"] = [c for c in self.state["chats"] if c["id"] != chat_id]
+        self.guardar()
+
+    def resumen_chats(self) -> List[Dict[str, str]]:
+        return [{"id": c["id"], "titulo": c["titulo"]} for c in self.state["chats"]]
+
+    # ---- Métricas de uso ----
+
+    def registrar_uso(self, registro: Dict[str, Any]) -> None:
+        fecha = datetime.now().isoformat(timespec="seconds")
+        self.state["uso"].append({"fecha": fecha, **registro})
+        self.guardar()
 
     def resumen_fuentes(self) -> List[Dict[str, Any]]:
         return [

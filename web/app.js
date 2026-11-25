@@ -1,18 +1,23 @@
 /* ==========================================================================
-   MentorPLN — Cliente Simple (~210 líneas) conectado a la API minimalista
+   MentorPLN — Cliente simple conectado a la API minimalista
    ========================================================================== */
 
 const state = {
   proveedores: {},
   fuentes: [],
-  chat: [],
+  chats: [], // lista del sidebar: [{ id, titulo }]
+  chatId: nuevoId(), // chat abierto; el servidor lo crea con el primer mensaje
+  mensajes: {}, // mensajes ya cargados por chat: { id: [...] }
   progreso: {},
-  enviando: false,
+  uso: [], // un registro por consulta al agente
+  usoDias: 7,
+  usoChat: null, // id del chat a mostrar en Métricas; null = general
+  enviando: null, // id del chat que espera respuesta
   filtro: "",
   quizActual: null,
   cfg: {
     proveedor: localStorage.getItem("mpln_provider") || "gemini",
-    modelo: localStorage.getItem("mpln_model") || "gemini-4-hydrogen",
+    modelo: localStorage.getItem("mpln_model") || "",
     key: sessionStorage.getItem("mpln_api_key") || "",
     theme: localStorage.getItem("mpln_theme") || "light",
     accent: localStorage.getItem("mpln_accent") || "blue",
@@ -20,6 +25,10 @@ const state = {
 };
 
 const $ = (id) => document.getElementById(id);
+
+function nuevoId() {
+  return `c${Date.now()}`;
+}
 
 async function api(url, opts = {}) {
   const res = await fetch(url, {
@@ -160,10 +169,12 @@ function initUI() {
     const t = e.target.closest("[data-tip]");
     if (!t) { tip.dataset.visible = "false"; return; }
     tip.textContent = t.dataset.tip;
+    tip.hidePopover(); // reabrir lo deja por encima de los <dialog>
+    tip.showPopover();
     tip.dataset.visible = "true";
     const r = t.getBoundingClientRect();
     tip.style.top = `${Math.min(r.bottom + 6, innerHeight - 30)}px`;
-    tip.style.left = `${Math.max(8, r.left)}px`;
+    tip.style.left = `${Math.max(8, Math.min(r.left, innerWidth - tip.offsetWidth - 8))}px`;
   });
   document.addEventListener("pointerdown", () => { tip.dataset.visible = "false"; });
 }
@@ -181,10 +192,8 @@ function renderAll() {
   const total = state.fuentes.length;
   const provName = state.proveedores[state.cfg.proveedor]?.nombre || state.cfg.proveedor;
 
-  $("sidebar-src-badge").textContent = `${activas}/${total}`;
   $("top-sources-pill").textContent = `${activas} fuentes activas`;
   $("top-sources-pill").dataset.active = activas > 0 ? "true" : "false";
-  $("sidebar-provider-badge").textContent = provName.split(" ")[0];
   $("top-model-pill").textContent = `${provName} · ${state.cfg.modelo}`;
 
   $("hero-status-line").textContent =
@@ -192,20 +201,62 @@ function renderAll() {
       ? "Sube tus documentos desde Fuentes para empezar."
       : `Trabajando con ${activas} fuentes activas de ${total} cargadas.`;
 
+  renderChats();
   renderChat();
   renderSources();
   renderProgress();
 }
 
+function renderChats() {
+  const list = $("chats-list");
+  list.replaceChildren();
+  $("chats-cap").hidden = state.chats.length === 0;
+
+  state.chats.forEach((c) => {
+    const row = document.createElement("div");
+    row.className = "conv-item";
+    row.dataset.active = c.id === state.chatId ? "true" : "false";
+
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "conv-btn";
+    open.textContent = c.titulo;
+    if (c.id === state.chatId) open.setAttribute("aria-current", "true");
+    open.onclick = () => openChat(c.id);
+    row.appendChild(open);
+
+    if (c.id !== state.enviando) {
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "conv-del";
+      del.setAttribute("aria-label", `Eliminar chat: ${c.titulo}`);
+      del.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M18 6 6 18M6 6l12 12"/></svg>`;
+      // Primer clic pide confirmación, el segundo elimina
+      del.onclick = () => {
+        if (del.dataset.confirm === "true") { deleteChat(c.id); return; }
+        del.dataset.confirm = "true";
+        del.textContent = "Eliminar";
+        del.setAttribute("aria-label", `Confirmar eliminar chat: ${c.titulo}`);
+      };
+      row.onmouseleave = () => { if (del.dataset.confirm === "true") renderChats(); };
+      row.appendChild(del);
+    }
+    list.appendChild(row);
+  });
+}
+
 function renderChat() {
-  const empty = state.chat.length === 0 && !state.enviando;
+  const mensajes = state.mensajes[state.chatId] || [];
+  const pensando = state.enviando === state.chatId;
+  const empty = mensajes.length === 0 && !pensando;
   $("empty-hero").hidden = !empty;
   $("messages-stream").hidden = empty;
+  $("chat-usage-btn").hidden = empty;
   if (empty) return;
 
   const stream = $("messages-stream");
   stream.replaceChildren();
-  state.chat.forEach((m) => {
+  mensajes.forEach((m) => {
     if (m.role === "user") {
       const div = document.createElement("div");
       div.className = "msg-user";
@@ -224,7 +275,8 @@ function renderChat() {
         const b = document.createElement("button");
         b.type = "button";
         b.className = "chip tabular";
-        b.textContent = `Ver razonamiento · ${m.pasos || 1} pasos · ${m.latencia || 0}s`;
+        const tokens = m.tokens ? ` · ${num(m.tokens)} tokens` : "";
+        b.textContent = `Ver razonamiento · ${m.pasos || 1} pasos · ${m.latencia || 0}s${tokens}`;
         b.onclick = () => {
           renderMd($("trace-body"), m.traza);
           openModal("modal-trace");
@@ -236,7 +288,7 @@ function renderChat() {
     }
   });
 
-  if (state.enviando) {
+  if (pensando) {
     const sh = document.createElement("div");
     sh.className = "shimmer";
     sh.textContent = "Pensando y verificando con herramientas…";
@@ -320,13 +372,122 @@ function renderProgress() {
   renderMd($("progress-box"), `### Tu desempeño por tema\n\n${lineas.join("\n")}`);
 }
 
+/* ==================== MÉTRICAS ==================== */
+
+// 1.284 · 12,9 k · 1,3 M
+function num(n) {
+  const es = (x) => x.toLocaleString("es-CO", { maximumFractionDigits: 1 });
+  if (n >= 999950) return `${es(n / 1e6)} M`;
+  return n >= 10000 ? `${es(n / 1000)} k` : es(n);
+}
+
+const diaLocal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const tokensDe = (r) => r.entrada + r.salida;
+const suma = (lista, f) => lista.reduce((t, r) => t + f(r), 0);
+const plural = (n, uno, varios) => `${num(n)} ${n === 1 ? uno : varios}`;
+
+function renderUsage() {
+  const chat = state.usoChat;
+  $("title-usage").textContent = chat ? "Métricas del chat" : "Métricas";
+  document.querySelectorAll(".range-btn").forEach((b) => {
+    const on = Number(b.dataset.days) === state.usoDias;
+    b.dataset.active = on ? "true" : "false";
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.hidden = Boolean(chat); // un chat se muestra completo, sin filtro de fechas
+  });
+
+  // Días del rango, del más antiguo a hoy
+  const dias = Array.from({ length: state.usoDias }, (_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() - (state.usoDias - 1 - i));
+    return diaLocal(d);
+  });
+  const uso = state.uso.filter((r) =>
+    chat ? r.chat_id === chat : dias.includes(r.fecha.slice(0, 10))
+  );
+
+  const entrada = suma(uso, (r) => r.entrada);
+  const salida = suma(uso, (r) => r.salida);
+  const llamadas = suma(uso, (r) => r.llamadas);
+  const errores = suma(uso, (r) => r.errores);
+  const media = uso.length ? suma(uso, (r) => r.latencia) / uso.length : 0;
+  const tile = (titulo, valor, detalle) =>
+    `<div class="usage-tile"><span>${titulo}</span><strong>${valor}</strong><span>${detalle}</span></div>`;
+  $("usage-tiles").innerHTML =
+    tile("Tokens", num(entrada + salida), `${num(entrada)} entrada · ${num(salida)} salida`) +
+    tile("Llamadas a la API", num(llamadas), errores ? plural(errores, "error", "errores") : "Sin errores") +
+    tile("Tiempo medio", `${num(media)} s`, plural(uso.length, "consulta", "consultas"));
+
+  if (chat) {
+    const ultimas = uso.slice(-30);
+    const primera = uso.length - ultimas.length + 1;
+    renderUsageChart("Tokens por consulta", ultimas.map((r, i) => ({ nombre: `Consulta ${primera + i}`, tokens: tokensDe(r) })));
+  } else {
+    const corta = (d) => new Date(`${d}T12:00`).toLocaleDateString("es-CO", { day: "numeric", month: "short" });
+    renderUsageChart("Tokens por día", dias.map((d, i) => ({
+      nombre: i === dias.length - 1 ? "Hoy" : corta(d),
+      tokens: suma(uso.filter((r) => r.fecha.startsWith(d)), tokensDe),
+    })));
+  }
+
+  const nombres = { chat: "Chat", guia: "Guía", quiz: "Quiz" };
+  $("usage-tables").innerHTML = uso.length
+    ? usageTable("Modelo", uso, (r) => r.modelo) + (chat ? "" : usageTable("Función", uso, (r) => nombres[r.tipo]))
+    : `<p style="margin:0;font-size:13px;color:var(--text-muted);">${
+        chat ? "Este chat aún no tiene consultas registradas." : "Sin consultas en este periodo."
+      }</p>`;
+}
+
+// barras: [{ nombre, tokens }] en orden cronológico
+function renderUsageChart(titulo, barras) {
+  const max = Math.max(0, ...barras.map((b) => b.tokens));
+  $("usage-chart-box").hidden = barras.length < 2 || max === 0;
+  $("usage-cap").textContent = titulo;
+  if (!barras.length) return;
+
+  const pico = barras.findIndex((b) => b.tokens === max); // solo la barra más alta lleva etiqueta
+  $("usage-chart").innerHTML = barras
+    .map((b, i) => {
+      const texto = `${b.nombre}: ${num(b.tokens)} tokens`;
+      const alto = b.tokens ? Math.max(2, Math.round((b.tokens / max) * 84)) : 0;
+      return `<div class="usage-col" role="img" aria-label="${texto}" data-tip="${texto}">${
+        i === pico ? `<b>${num(max)}</b>` : ""
+      }<i style="height:${alto}px"></i></div>`;
+    })
+    .join("");
+  $("usage-axis").innerHTML = `<span>${barras[0].nombre}</span><span>${barras.at(-1).nombre}</span>`;
+}
+
+function usageTable(titulo, uso, clave) {
+  const grupos = Object.entries(Object.groupBy(uso, clave))
+    .map(([nombre, rs]) => ({ nombre, llamadas: suma(rs, (r) => r.llamadas), tokens: suma(rs, tokensDe) }))
+    .sort((a, b) => b.tokens - a.tokens);
+  const filas = grupos
+    .map((g) => `<tr><td>${esc(g.nombre)}</td><td>${num(g.llamadas)}</td><td>${num(g.tokens)}</td></tr>`)
+    .join("");
+  return `<table class="usage-table"><thead><tr><th>${titulo}</th><th>Llamadas</th><th>Tokens</th></tr></thead><tbody>${filas}</tbody></table>`;
+}
+
+async function openUsage(chatId = null) {
+  state.usoChat = chatId;
+  try {
+    state.uso = await api("/api/uso");
+  } catch (e) {
+    toast(e.message);
+    return;
+  }
+  renderUsage();
+  openModal("modal-usage");
+}
+
 /* ==================== ACCIONES ==================== */
 
 async function loadState() {
   const data = await api("/api/state");
   state.proveedores = data.proveedores;
+  state.cfg.modelo ||= state.proveedores[state.cfg.proveedor].modelo_default;
   state.fuentes = data.fuentes;
-  state.chat = data.chat;
+  state.chats = data.chats;
   state.progreso = data.progreso;
 
   const sel = $("set-provider");
@@ -425,27 +586,70 @@ async function uploadFiles(files) {
   }
 }
 
+function newChat() {
+  state.chatId = nuevoId();
+  $("sidebar").dataset.open = "false";
+  renderChats();
+  renderChat();
+  $("chat-input").focus();
+}
+
+async function openChat(id) {
+  if (!state.mensajes[id]) {
+    try {
+      state.mensajes[id] = (await api(`/api/chats/${id}`)).mensajes;
+    } catch (e) {
+      toast(e.message);
+      return;
+    }
+  }
+  state.chatId = id;
+  $("sidebar").dataset.open = "false";
+  renderChats();
+  renderChat();
+}
+
+async function deleteChat(id) {
+  try {
+    const r = await api(`/api/chats/${id}`, { method: "DELETE" });
+    state.chats = r.chats;
+  } catch (e) {
+    toast(e.message);
+    return;
+  }
+  delete state.mensajes[id];
+  if (id === state.chatId) newChat();
+  else renderChats();
+}
+
 async function sendChat(pregunta) {
-  if (state.enviando || !pregunta.trim()) return;
-  state.enviando = true;
-  state.chat.push({ role: "user", content: pregunta.trim() });
+  const id = state.chatId; // la respuesta vuelve a este chat aunque se abra otro
+  state.enviando = id;
+  const mensajes = (state.mensajes[id] ||= []);
+  mensajes.push({ role: "user", content: pregunta.trim() });
+  if (!state.chats.some((c) => c.id === id)) {
+    state.chats.unshift({ id, titulo: pregunta.trim().slice(0, 60) });
+  }
+  renderChats();
   renderChat();
 
   try {
     const r = await api("/api/chat", {
       method: "POST",
       body: JSON.stringify({
+        chat_id: id,
         pregunta: pregunta.trim(),
         proveedor: state.cfg.proveedor,
         modelo: state.cfg.modelo,
         api_key: state.cfg.key || null,
       }),
     });
-    state.chat = r.chat;
+    state.mensajes[id] = r.mensajes;
+    state.chats = r.chats;
   } catch (e) {
-    state.chat.push({ role: "assistant", content: `Error: ${e.message}` });
+    mensajes.push({ role: "assistant", content: `Error: ${e.message}` });
   } finally {
-    state.enviando = false;
+    state.enviando = null;
     renderAll();
   }
 }
@@ -528,11 +732,12 @@ document.addEventListener("DOMContentLoaded", () => {
     sb.dataset.open = sb.dataset.open === "true" ? "false" : "true";
   };
 
-  $("btn-clear-chat").onclick = async () => {
-    const r = await api("/api/sources", { method: "POST", body: JSON.stringify({ action: "clear_chat" }) });
-    state.chat = r.chat;
-    renderAll();
-  };
+  $("btn-new-chat").onclick = newChat;
+  $("open-usage-btn").onclick = () => openUsage();
+  $("chat-usage-btn").onclick = () => openUsage(state.chatId);
+  document.querySelectorAll(".range-btn").forEach((b) => {
+    b.onclick = () => { state.usoDias = Number(b.dataset.days); renderUsage(); };
+  });
 
   const inp = $("chat-input");
   inp.oninput = () => { inp.style.height = "auto"; inp.style.height = `${Math.min(inp.scrollHeight, 120)}px`; };
@@ -540,7 +745,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $("chat-form").onsubmit = (e) => {
     e.preventDefault();
     const v = inp.value;
-    if (!v.trim()) return;
+    if (!v.trim() || state.enviando) return;
     inp.value = "";
     inp.style.height = "auto";
     sendChat(v);
