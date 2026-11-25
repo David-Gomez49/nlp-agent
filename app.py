@@ -185,7 +185,11 @@ def chat(req: ChatRequest) -> Dict[str, Any]:
             },
         ],
     )
-    return {"mensajes": chat_nuevo["mensajes"], "chats": RAG.resumen_chats()}
+    return {
+        "mensajes": chat_nuevo["mensajes"],
+        "chats": RAG.resumen_chats(),
+        "quizzes": RAG.state["quizzes"],  # el agente pudo crear uno
+    }
 
 
 def exigir_fuentes() -> None:

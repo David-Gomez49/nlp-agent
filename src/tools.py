@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from collections import Counter
-from typing import List
+from typing import Any, Dict, List
 
 import numpy as np
 from smolagents import tool
@@ -142,4 +143,47 @@ def calculadora_pln(operacion: str, datos_json: str) -> str:
     return f"Operación '{operacion}' no soportada."
 
 
-TOOLS = [buscar_en_fuentes, listar_documentos_activos, calculadora_pln]
+@tool
+def consultar_progreso() -> str:
+    """Muestra los aciertos y fallos del estudiante por tema, del más débil al más fuerte."""
+    progreso = rag_module.RAG.state["progreso"].items()
+    if not progreso:
+        return "El estudiante aún no ha respondido quizzes."
+    orden = sorted(progreso, key=lambda kv: kv[1]["fallos"] - kv[1]["aciertos"], reverse=True)
+    return "\n".join(f"- {tema}: {v['aciertos']} aciertos, {v['fallos']} fallos" for tema, v in orden)
+
+
+@tool
+def crear_quiz(tema: str, preguntas: List[Dict[str, Any]]) -> str:
+    """Guarda en la sección Quiz de 1 a 10 preguntas escritas a partir de lo hallado con buscar_en_fuentes.
+
+    Args:
+        tema: Tema general del quiz.
+        preguntas: Lista de diccionarios con las claves 'pregunta', 'opciones' (4 textos distintos),
+            'indice_correcta' (0 a 3) y 'explicacion' (con una cita '[Fuente: archivo | ubicación]' copiada igual).
+    """
+    if not isinstance(preguntas, list) or not 1 <= len(preguntas) <= 10:
+        raise ValueError("Se necesita una lista de 1 a 10 preguntas.")
+    reales = rag_module.RAG.citas_activas()
+    for n, p in enumerate(preguntas, start=1):
+        opciones = [str(o) for o in p.get("opciones", [])]
+        if not str(p.get("pregunta", "")).strip():
+            raise ValueError(f"La pregunta {n} no tiene enunciado.")
+        if len(opciones) != 4 or len(set(opciones)) != 4:
+            raise ValueError(f"La pregunta {n} debe tener 4 opciones distintas.")
+        if p.get("indice_correcta") not in (0, 1, 2, 3):
+            raise ValueError(f"La pregunta {n} necesita 'indice_correcta' entre 0 y 3.")
+        citas = set(re.findall(r"\[Fuente:[^\]]+\]", str(p.get("explicacion", ""))))
+        if not citas or citas - reales:
+            raise ValueError(f"La explicación {n} debe copiar igual una cita obtenida con buscar_en_fuentes.")
+    quiz = rag_module.RAG.guardar_quiz(tema=tema, dificultad="intermedio", preguntas=preguntas)
+    return f"Quiz de {quiz['total']} pregunta(s) sobre '{quiz['tema']}' guardado en la sección Quiz."
+
+
+TOOLS = [
+    buscar_en_fuentes,
+    listar_documentos_activos,
+    calculadora_pln,
+    consultar_progreso,
+    crear_quiz,
+]

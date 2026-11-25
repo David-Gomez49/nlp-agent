@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from fastapi.testclient import TestClient
 
 import app as web_app
 from src import rag as rag_module
 from src.agent import es_prompt_injection, medir_uso
 from src.rag import SimpleRAG, _tokenizar
-from src.tools import buscar_en_fuentes
+from src.tools import buscar_en_fuentes, consultar_progreso, crear_quiz
 
 
 def nuevo_rag(tmp_path: Path) -> SimpleRAG:
@@ -95,3 +97,34 @@ def test_chats_y_metricas(tmp_path):
     uso = medir_uso(llm)
     llm.generate([])
     assert uso == {"llamadas": 1, "errores": 0, "entrada": 10, "salida": 10}
+
+
+def test_agente_consulta_progreso_y_crea_quiz(tmp_path, monkeypatch):
+    rag = nuevo_rag(tmp_path)
+    monkeypatch.setattr(rag_module, "RAG", rag)
+    assert "aún no" in consultar_progreso()
+    rag.registrar_quiz("RNN", acerto=True)
+    rag.registrar_quiz("Atención", acerto=False)
+    assert consultar_progreso().startswith("- Atención")
+
+    rag.agregar_nota("Atencion", "La atención elimina el cuello de botella del encoder-decoder.")
+    pregunta = {
+        "pregunta": "¿Qué elimina la atención?",
+        "opciones": ["El cuello de botella", "El vocabulario", "El encoder", "La pérdida"],
+        "indice_correcta": 0,
+        "explicacion": "Pondera todos los estados. [Fuente: Atencion.md | Bloque 1]",
+    }
+    assert "guardado" in crear_quiz("Atención", [pregunta])
+    guardado = json.loads(rag.state_file.read_text(encoding="utf-8"))["quizzes"]
+    assert len(guardado) == 1 and guardado[0]["preguntas"][0]["tema"] == "Atención"
+
+    malas = [
+        {**pregunta, "opciones": ["A", "A", "B", "C"]},
+        {**pregunta, "indice_correcta": 4},
+        {**pregunta, "explicacion": "Sin cita."},
+        {**pregunta, "explicacion": "[Fuente: inventada.pdf | Pág. 9]"},
+    ]
+    for mala in malas:
+        with pytest.raises(ValueError):
+            crear_quiz("Atención", [mala])
+    assert len(rag.state["quizzes"]) == 1  # ninguna inválida se guardó

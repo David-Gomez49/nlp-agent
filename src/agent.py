@@ -66,6 +66,9 @@ INSTRUCCIONES = (
     "los cálculos con datos que da el estudiante sí se resuelven. "
     f"Si la pregunta no es académica o no tiene que ver con PLN, escribe «{SIN_EVIDENCIA}» y explica que está "
     "fuera de tu alcance. Corrige las premisas falsas. "
+    "Si el estudiante pide practicar o un quiz: elige el tema con `consultar_progreso` si no lo indica, busca en "
+    "las fuentes, escribe las preguntas y guárdalas con `crear_quiz`. Luego dile que lo abra en Quiz, sin mostrar "
+    "las respuestas. "
     "Responde siempre en español claro y conciso."
 )
 

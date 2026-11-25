@@ -799,6 +799,15 @@ async function sendChat(pregunta) {
     });
     state.mensajes[id] = r.mensajes;
     state.chats = r.chats;
+    // Si el agente creó un quiz, queda listo para abrirlo (sin interrumpir otro que se esté generando)
+    const nuevo = r.quizzes[0];
+    const creado = nuevo && !state.quizzes.some((q) => q.id === nuevo.id);
+    state.quizzes = r.quizzes;
+    if (creado && !state.quizGenerandoId) {
+      state.quizActual = nuevo;
+      state.quizIdx = 0;
+      renderQuizSession();
+    }
   } catch (e) {
     mensajes.push({ role: "assistant", content: `Error: ${e.message}` });
   } finally {

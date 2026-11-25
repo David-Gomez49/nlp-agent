@@ -296,6 +296,10 @@ class SimpleRAG:
             for i in mejores
         ]
 
+    def citas_activas(self) -> set[str]:
+        """Todas las citas posibles: sirve para detectar las inventadas."""
+        return {f"[Fuente: {c['archivo']} | {c['ubicacion']}]" for c in self._chunks_planos}
+
     # ---- Quizzes de múltiples preguntas y progreso por tema ----
 
     def _normalizar_pregunta_quiz(self, p: Dict[str, Any], numero: int, tema_default: str) -> Dict[str, Any]:
