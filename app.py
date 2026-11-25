@@ -27,6 +27,14 @@ app = FastAPI(title="MentorPLN", version="3.0-simple")
 app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
 
 
+@app.middleware("http")
+async def revalidar_cache(request, call_next):
+    """El navegador comprueba siempre si hay versión nueva; así no mezcla HTML y JS distintos."""
+    respuesta = await call_next(request)
+    respuesta.headers["Cache-Control"] = "no-cache"
+    return respuesta
+
+
 class SourcesAction(BaseModel):
     action: str  # "toggle" | "note" | "delete"
     activas: Optional[List[str]] = None
