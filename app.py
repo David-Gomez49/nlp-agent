@@ -1,0 +1,161 @@
+"""Backend FastAPI minimalista para MentorPLN (~110 líneas, solo 6 endpoints)."""
+
+from __future__ import annotations
+
+import shutil
+import tempfile
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import uvicorn
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from src.agent import PROVEEDORES, generar_guia, generar_quiz_4_opciones, preguntar_agente
+from src.rag import PROJECT_ROOT, RAG
+
+WEB_DIR = PROJECT_ROOT / "web"
+app = FastAPI(title="MentorPLN", version="3.0-simple")
+app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
+
+
+class SourcesAction(BaseModel):
+    action: str  # "toggle" | "note" | "delete" | "clear_chat"
+    activas: Optional[List[str]] = None
+    nombre: Optional[str] = None
+    titulo: Optional[str] = None
+    texto: Optional[str] = None
+
+
+class ChatRequest(BaseModel):
+    pregunta: str
+    proveedor: str = "gemini"
+    modelo: Optional[str] = None
+    api_key: Optional[str] = None
+
+
+class GuideRequest(BaseModel):
+    tipo: str = "resumen"
+    proveedor: str = "gemini"
+    modelo: Optional[str] = None
+    api_key: Optional[str] = None
+
+
+class QuizRequest(BaseModel):
+    tema: str = ""
+    dificultad: str = "intermedio"
+    proveedor: str = "gemini"
+    modelo: Optional[str] = None
+    api_key: Optional[str] = None
+
+
+class QuizAnswerRequest(BaseModel):
+    tema: str
+    acerto: bool
+
+
+@app.get("/")
+def index() -> FileResponse:
+    return FileResponse(WEB_DIR / "index.html")
+
+
+@app.get("/api/state")
+def get_state() -> Dict[str, Any]:
+    return {
+        "proveedores": PROVEEDORES,
+        "fuentes": RAG.resumen_fuentes(),
+        "chat": RAG.state.get("chat", []),
+        "progreso": RAG.state.get("progreso", {}),
+    }
+
+
+@app.post("/api/upload")
+async def upload_files(
+    files: List[UploadFile] = File(...),
+    anonimizar: bool = Form(default=True),
+) -> Dict[str, Any]:
+    tmp = Path(tempfile.mkdtemp(prefix="mpln_up_"))
+    reportes = []
+    try:
+        for f in files:
+            dest = tmp / Path(f.filename or "documento.txt").name
+            with dest.open("wb") as fh:
+                shutil.copyfileobj(f.file, fh)
+            reportes.append(RAG.agregar_archivo(dest, anonimizar=anonimizar))
+        return {"reportes": reportes, "fuentes": RAG.resumen_fuentes()}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@app.post("/api/sources")
+def manage_sources(req: SourcesAction) -> Dict[str, Any]:
+    if req.action == "toggle":
+        RAG.actualizar_activas(req.activas or [])
+    elif req.action == "note":
+        if not req.texto or len(req.texto.strip()) < 20:
+            raise HTTPException(status_code=400, detail="Escribe al menos 20 caracteres.")
+        RAG.agregar_nota(req.titulo or "Apunte", req.texto)
+    elif req.action == "delete" and req.nombre:
+        RAG.eliminar_fuente(req.nombre)
+    elif req.action == "clear_chat":
+        RAG.state["chat"] = []
+        RAG.guardar()
+    return {"fuentes": RAG.resumen_fuentes(), "chat": RAG.state.get("chat", [])}
+
+
+@app.post("/api/chat")
+def chat(req: ChatRequest) -> Dict[str, Any]:
+    if not req.pregunta.strip():
+        raise HTTPException(status_code=400, detail="La pregunta no puede estar vacía.")
+    historial = RAG.state.setdefault("chat", [])
+    try:
+        res = preguntar_agente(req.pregunta, req.proveedor, req.modelo, req.api_key, historial)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    historial.append({"role": "user", "content": req.pregunta.strip()})
+    historial.append(
+        {
+            "role": "assistant",
+            "content": res["respuesta"],
+            "pasos": res["pasos_usados"],
+            "traza": res["traza_resumida"],
+            "latencia": res["latencia"],
+        }
+    )
+    RAG.guardar()
+    return {**res, "chat": historial}
+
+
+@app.post("/api/guide")
+def guide(req: GuideRequest) -> Dict[str, Any]:
+    if not any(f["activa"] for f in RAG.resumen_fuentes()):
+        raise HTTPException(status_code=400, detail="Activa o sube al menos una fuente primero.")
+    try:
+        return generar_guia(req.tipo, req.proveedor, req.modelo, req.api_key)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.post("/api/quiz")
+def quiz(req: QuizRequest) -> Dict[str, Any]:
+    if not any(f["activa"] for f in RAG.resumen_fuentes()):
+        raise HTTPException(status_code=400, detail="Activa o sube al menos una fuente primero.")
+    try:
+        return generar_quiz_4_opciones(
+            req.tema, req.dificultad, req.proveedor, req.modelo, req.api_key
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.post("/api/quiz/answer")
+def quiz_answer(req: QuizAnswerRequest) -> Dict[str, Any]:
+    progreso = RAG.registrar_quiz(req.tema, req.acerto)
+    return {"progreso": progreso}
+
+
+if __name__ == "__main__":
+    uvicorn.run(app, host="127.0.0.1", port=7860)
