@@ -21,7 +21,6 @@ const state = {
     modelo: localStorage.getItem("mpln_model") || "",
     key: sessionStorage.getItem("mpln_api_key") || "",
     theme: localStorage.getItem("mpln_theme") || "light",
-    accent: localStorage.getItem("mpln_accent") || "blue",
   },
 };
 
@@ -184,7 +183,6 @@ function initUI() {
 
 function applyTheme() {
   document.documentElement.dataset.theme = state.cfg.theme;
-  document.documentElement.dataset.accent = state.cfg.accent;
   $("chk-dark").checked = state.cfg.theme === "dark";
 }
 
@@ -751,11 +749,12 @@ document.addEventListener("DOMContentLoaded", () => {
   applyTheme();
   initUI();
 
-  $("open-sources-btn").onclick = () => openModal("dialog-sources", "p-files");
-  $("top-sources-pill").onclick = () => openModal("dialog-sources", "p-files");
-  $("hero-open-sources").onclick = () => openModal("dialog-sources", "p-files");
-  $("btn-attach").onclick = () => openModal("dialog-sources", "p-files");
-  $("hero-open-guide").onclick = () => openModal("dialog-sources", "p-guide");
+  $("open-sources-btn").onclick = () => openModal("dialog-sources");
+  $("top-sources-pill").onclick = () => openModal("dialog-sources");
+  $("hero-open-sources").onclick = () => openModal("dialog-sources");
+  $("btn-attach").onclick = () => openModal("dialog-sources");
+  $("open-guide-btn").onclick = () => openModal("modal-guide");
+  $("hero-open-guide").onclick = () => openModal("modal-guide");
   $("open-quiz-btn").onclick = () => openModal("modal-quiz", "p-qplay");
   $("hero-open-quiz").onclick = () => openModal("modal-quiz", "p-qplay");
   $("open-settings-btn").onclick = () => openModal("modal-settings");
@@ -854,13 +853,6 @@ document.addEventListener("DOMContentLoaded", () => {
     localStorage.setItem("mpln_theme", state.cfg.theme);
     applyTheme();
   };
-  document.querySelectorAll(".accent-btn").forEach((b) => {
-    b.onclick = () => {
-      state.cfg.accent = b.dataset.accent;
-      localStorage.setItem("mpln_accent", state.cfg.accent);
-      applyTheme();
-    };
-  });
 
   loadState().catch((e) => toast(e.message));
 });

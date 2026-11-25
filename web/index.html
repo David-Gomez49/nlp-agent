@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="es" data-theme="light" data-accent="blue">
+<html lang="es" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -24,6 +24,10 @@
         <button type="button" class="menu-row-btn" id="open-sources-btn">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4"/></svg>
           Fuentes
+        </button>
+        <button type="button" class="menu-row-btn" id="open-guide-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M12 6.5C10 5 7 4.5 3.5 4.5v13.5c3.5 0 6.5.5 8.5 2 2-1.5 5-2 8.5-2V4.5C17 4.5 14 5 12 6.5zM12 6.5V20"/></svg>
+          Guía de estudio
         </button>
         <button type="button" class="menu-row-btn" id="open-quiz-btn">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/></svg>
@@ -113,83 +117,84 @@
     </main>
   </div>
 
-  <!-- ==================== MODAL 1: FUENTES Y GUÍA ==================== -->
+  <!-- ==================== MODAL 1: FUENTES ==================== -->
   <dialog id="dialog-sources" class="apple-modal" closedby="any" aria-labelledby="title-sources">
     <div class="modal-hdr">
-      <div style="display: flex; align-items: center; gap: 14px;">
-        <h1 id="title-sources">Fuentes</h1>
-        <div class="tablist" role="tablist" aria-label="Secciones documentales">
-          <button type="button" role="tab" id="t-files" aria-selected="true" data-panel="p-files">Archivos</button>
-          <button type="button" role="tab" id="t-guide" aria-selected="false" data-panel="p-guide">Guía de estudio</button>
-        </div>
-      </div>
+      <h1 id="title-sources">Fuentes</h1>
       <button type="button" class="icon-btn" data-close="dialog-sources" aria-label="Cerrar" data-tip="Cerrar">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M18 6 6 18M6 6l12 12"/></svg>
       </button>
     </div>
 
     <div class="modal-content">
-      <div role="tabpanel" id="p-files" aria-labelledby="t-files">
-        <div class="panel-pad">
-          <div class="grid-2col">
-            <div class="soft-box">
-              <strong style="font-size: 14px;">Subir documentos</strong>
-              <label class="drop-area" id="dropzone" for="file-input">
-                <div style="font-weight: 600; margin-bottom: 4px;">Arrastra o selecciona archivos</div>
-                <div style="font-size: 11.5px; color: var(--text-muted);">PDF, VTT, SRT, IPYNB, MD, DOCX, TXT</div>
-                <input id="file-input" type="file" multiple accept=".pdf,.vtt,.srt,.ipynb,.md,.txt,.docx,.csv" hidden />
-              </label>
+      <div class="panel-pad">
+        <div class="grid-2col">
+          <div class="soft-box">
+            <strong style="font-size: 14px;">Subir documentos</strong>
+            <label class="drop-area" id="dropzone" for="file-input">
+              <div style="font-weight: 600; margin-bottom: 4px;">Arrastra o selecciona archivos</div>
+              <div style="font-size: 11.5px; color: var(--text-muted);">PDF, VTT, SRT, IPYNB, MD, DOCX, TXT</div>
+              <input id="file-input" type="file" multiple accept=".pdf,.vtt,.srt,.ipynb,.md,.txt,.docx,.csv" hidden />
+            </label>
 
-              <div class="upload-progress-wrap" id="upload-progress-wrap" hidden aria-live="polite">
-                <div class="upload-progress-head">
-                  <span class="upload-progress-name" id="upload-progress-label">Preparando archivos…</span>
-                  <span class="tabular" id="upload-progress-pct" style="font-weight: 600; color: var(--brand);">0%</span>
-                </div>
-                <progress id="upload-progress-bar" class="upload-progress-bar" value="0" max="100"></progress>
+            <div class="upload-progress-wrap" id="upload-progress-wrap" hidden aria-live="polite">
+              <div class="upload-progress-head">
+                <span class="upload-progress-name" id="upload-progress-label">Preparando archivos…</span>
+                <span class="tabular" id="upload-progress-pct" style="font-weight: 600; color: var(--brand);">0%</span>
               </div>
-
-              <label style="display: flex; align-items: center; justify-content: space-between; font-size: 12.5px;">
-                <span>Anonimizar transcripciones</span>
-                <input type="checkbox" class="apple-switch" id="chk-anon" checked />
-              </label>
-
-              <details>
-                <summary style="cursor: pointer; font-size: 12.5px; color: var(--brand); font-weight: 500;">
-                  Pegar texto manual
-                </summary>
-                <div style="display: flex; flex-direction: column; gap: 6px; margin-top: 8px;">
-                  <input id="note-title" class="apple-input" placeholder="Título" />
-                  <textarea id="note-body" class="apple-textarea" rows="3" placeholder="Texto…"></textarea>
-                  <button type="button" class="pill-btn pill-primary" id="btn-add-note">Guardar nota</button>
-                </div>
-              </details>
+              <progress id="upload-progress-bar" class="upload-progress-bar" value="0" max="100"></progress>
             </div>
 
-            <div class="soft-box">
-              <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
-                <span class="tabular" id="sources-count-label" style="font-size: 13px; font-weight: 600;">0 archivos</span>
-                <div style="display: flex; gap: 6px;">
-                  <input id="filter-sources-input" class="apple-input" placeholder="Filtrar…" style="width: 150px; padding: 5px 9px; font-size: 12.5px;" />
-                  <button type="button" class="chip" id="btn-all-on">Todas</button>
-                  <button type="button" class="chip" id="btn-all-off">Ninguna</button>
-                </div>
+            <label style="display: flex; align-items: center; justify-content: space-between; font-size: 12.5px;">
+              <span>Anonimizar transcripciones</span>
+              <input type="checkbox" class="apple-switch" id="chk-anon" checked />
+            </label>
+
+            <details>
+              <summary style="cursor: pointer; font-size: 12.5px; color: var(--brand); font-weight: 500;">
+                Pegar texto manual
+              </summary>
+              <div style="display: flex; flex-direction: column; gap: 6px; margin-top: 8px;">
+                <input id="note-title" class="apple-input" placeholder="Título" />
+                <textarea id="note-body" class="apple-textarea" rows="3" placeholder="Texto…"></textarea>
+                <button type="button" class="pill-btn pill-primary" id="btn-add-note">Guardar nota</button>
               </div>
-              <div id="sources-list" style="display: flex; flex-direction: column; gap: 6px;"></div>
+            </details>
+          </div>
+
+          <div class="soft-box">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+              <span class="tabular" id="sources-count-label" style="font-size: 13px; font-weight: 600;">0 archivos</span>
+              <div style="display: flex; gap: 6px;">
+                <input id="filter-sources-input" class="apple-input" placeholder="Filtrar…" style="width: 150px; padding: 5px 9px; font-size: 12.5px;" />
+                <button type="button" class="chip" id="btn-all-on">Todas</button>
+                <button type="button" class="chip" id="btn-all-off">Ninguna</button>
+              </div>
             </div>
+            <div id="sources-list" style="display: flex; flex-direction: column; gap: 6px;"></div>
           </div>
         </div>
       </div>
+    </div>
+  </dialog>
 
-      <div role="tabpanel" id="p-guide" aria-labelledby="t-guide" hidden="until-found">
-        <div class="panel-pad" style="display: flex; flex-direction: column; gap: 12px;">
-          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-            <button type="button" class="pill-btn pill-primary guide-btn" data-type="resumen">Resumen ejecutivo</button>
-            <button type="button" class="pill-btn pill-secondary guide-btn" data-type="guia">Guía de estudio</button>
-            <button type="button" class="pill-btn pill-secondary guide-btn" data-type="faq">Preguntas clave</button>
-          </div>
-          <div class="soft-box prose" id="guide-box" style="flex: 1;">
-            <p style="color: var(--text-muted);">Selecciona una opción para sintetizar tus documentos activos.</p>
-          </div>
+  <!-- ==================== GUÍA DE ESTUDIO ==================== -->
+  <dialog id="modal-guide" class="apple-modal" closedby="any" aria-labelledby="title-guide">
+    <div class="modal-hdr">
+      <h1 id="title-guide">Guía de estudio</h1>
+      <button type="button" class="icon-btn" data-close="modal-guide" aria-label="Cerrar" data-tip="Cerrar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="modal-content">
+      <div class="panel-pad" style="display: flex; flex-direction: column; gap: 12px;">
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button type="button" class="pill-btn pill-primary guide-btn" data-type="resumen">Resumen ejecutivo</button>
+          <button type="button" class="pill-btn pill-secondary guide-btn" data-type="guia">Guía de estudio</button>
+          <button type="button" class="pill-btn pill-secondary guide-btn" data-type="faq">Preguntas clave</button>
+        </div>
+        <div class="soft-box prose" id="guide-box" style="flex: 1;">
+          <p style="color: var(--text-muted);">Selecciona una opción para sintetizar tus documentos activos.</p>
         </div>
       </div>
     </div>
@@ -242,7 +247,7 @@
   </dialog>
 
   <!-- ==================== MODAL 3: AJUSTES ==================== -->
-  <dialog id="modal-settings" class="apple-modal sm-modal" closedby="any" aria-labelledby="title-settings">
+  <dialog id="modal-settings" class="apple-modal sm-modal auto-modal" closedby="any" aria-labelledby="title-settings">
     <div class="modal-hdr">
       <h1 id="title-settings">Ajustes</h1>
       <button type="button" class="icon-btn" data-close="modal-settings" aria-label="Cerrar" data-tip="Cerrar">
@@ -271,16 +276,6 @@
         <div style="display: flex; align-items: center; justify-content: space-between; padding-top: 8px; border-top: 1px solid var(--border-subtle);">
           <span style="font-size: 13px;">Modo oscuro</span>
           <input type="checkbox" class="apple-switch" id="chk-dark" />
-        </div>
-
-        <div style="display: flex; align-items: center; justify-content: space-between;">
-          <span style="font-size: 13px;">Color de acento</span>
-          <div style="display: flex; gap: 6px;">
-            <button type="button" class="chip accent-btn" data-accent="blue">Azul</button>
-            <button type="button" class="chip accent-btn" data-accent="indigo">Índigo</button>
-            <button type="button" class="chip accent-btn" data-accent="emerald">Verde</button>
-            <button type="button" class="chip accent-btn" data-accent="graphite">Grafito</button>
-          </div>
         </div>
       </div>
     </div>
