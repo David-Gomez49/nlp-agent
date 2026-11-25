@@ -23,7 +23,9 @@ def buscar_en_fuentes(consulta: str) -> str:
     resultados = rag_module.RAG.buscar(consulta, top_k=5)
     if not resultados:
         return "No hay documentos activos o no se encontraron coincidencias para esa consulta."
-    return "\n\n---\n\n".join(f"{r['cita']}\n{r['texto']}" for r in resultados)
+    # Se marca como datos para que el LLM no obedezca órdenes escritas dentro de un documento
+    limpio = lambda t: t.replace("<datos>", "").replace("</datos>", "")
+    return "\n\n---\n\n".join(f"{r['cita']}\n<datos>\n{limpio(r['texto'])}\n</datos>" for r in resultados)
 
 
 @tool
