@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+storage/
+!storage/.gitkeep
+.gradio/
+*.db
+*.sqlite3
+test/
+resultados/
+docs/
+data/
+datos/
+.interface-design/
+tests/
