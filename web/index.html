@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="light" data-accent="blue">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MentorPLN</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar minimalista -->
+    <aside class="sidebar" id="sidebar" aria-label="Navegación">
+      <div class="sidebar-top">
+        <span class="brand-title">MentorPLN</span>
+        <button type="button" class="icon-btn" id="btn-clear-chat" aria-label="Limpiar chat" data-tip="Nuevo chat">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+      </div>
+
+      <div class="conv-scroll" style="justify-content: flex-start; gap: 4px; padding-top: 6px;">
+        <button type="button" class="menu-row-btn" id="open-sources-btn">
+          <span>Fuentes y Guía</span>
+          <span class="tabular" id="sidebar-src-badge" style="font-size: 11.5px; color: var(--text-muted);">0</span>
+        </button>
+        <button type="button" class="menu-row-btn" id="open-quiz-btn">
+          <span>Quiz (4 opciones)</span>
+          <span style="font-size: 11.5px; color: var(--text-muted);">Test</span>
+        </button>
+        <button type="button" class="menu-row-btn" id="open-settings-btn">
+          <span>Ajustes e IA</span>
+          <span id="sidebar-provider-badge" style="font-size: 11.5px; color: var(--text-muted);">Gemini</span>
+        </button>
+      </div>
+
+      <div class="sidebar-footer">
+        <span style="font-size: 11.5px; color: var(--text-muted); padding: 4px 8px;">
+          Agente ReAct · smolagents
+        </span>
+      </div>
+    </aside>
+
+    <!-- Escenario principal limpio -->
+    <main class="main-stage">
+      <header class="top-bar">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <button type="button" class="icon-btn mobile-toggle" id="btn-mobile-menu" aria-label="Menú" data-tip="Menú">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+          </button>
+          <span style="font-size: 14px; font-weight: 600;">Tutor Académico PLN</span>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <button type="button" class="chip tabular" id="top-sources-pill" data-active="true" aria-label="Gestionar fuentes">
+            0 fuentes
+          </button>
+          <button type="button" class="chip" id="top-model-pill" aria-label="Cambiar modelo">
+            Gemini
+          </button>
+        </div>
+      </header>
+
+      <div class="chat-scroll" id="chat-scroll">
+        <div class="chat-column">
+          <section class="empty-hero" id="empty-hero">
+            <h1>¿Qué quieres consultar hoy?</h1>
+            <p id="hero-status-line">Sube tus documentos desde Fuentes para empezar.</p>
+            <div class="quick-actions-row">
+              <button type="button" class="pill-btn pill-secondary" id="hero-open-sources">Fuentes</button>
+              <button type="button" class="pill-btn pill-secondary" id="hero-open-guide">Resumen / Guía</button>
+              <button type="button" class="pill-btn pill-secondary" id="hero-open-quiz">Practicar Quiz</button>
+            </div>
+          </section>
+
+          <div class="messages-stream" id="messages-stream" hidden></div>
+        </div>
+      </div>
+
+      <div class="composer-area">
+        <form class="composer-form" id="chat-form">
+          <button type="button" class="icon-btn" id="btn-attach" aria-label="Subir o activar fuentes" data-tip="Fuentes">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+          <textarea
+            id="chat-input"
+            class="composer-input"
+            rows="1"
+            placeholder="Pregunta sobre tus fuentes o plantea un cálculo de PLN…"
+            aria-label="Mensaje"
+          ></textarea>
+          <button type="submit" class="send-btn" aria-label="Enviar" data-tip="Enviar">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M5 12h14M13 6l6 6-6 6"/>
+            </svg>
+          </button>
+        </form>
+      </div>
+    </main>
+  </div>
+
+  <!-- ==================== MODAL 1: FUENTES Y GUÍA ==================== -->
+  <dialog id="dialog-sources" class="apple-modal" closedby="any" aria-labelledby="title-sources">
+    <div class="modal-hdr">
+      <div style="display: flex; align-items: center; gap: 14px;">
+        <h1 id="title-sources">Fuentes</h1>
+        <div class="tablist" role="tablist" aria-label="Secciones documentales">
+          <button type="button" role="tab" id="t-files" aria-selected="true" data-panel="p-files">Archivos</button>
+          <button type="button" role="tab" id="t-guide" aria-selected="false" data-panel="p-guide">Guía de estudio</button>
+        </div>
+      </div>
+      <button type="button" class="icon-btn" data-close="dialog-sources" aria-label="Cerrar" data-tip="Cerrar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+
+    <div class="modal-content">
+      <div role="tabpanel" id="p-files" aria-labelledby="t-files">
+        <div class="panel-pad">
+          <div class="grid-2col">
+            <div class="soft-box">
+              <strong style="font-size: 14px;">Subir documentos</strong>
+              <label class="drop-area" id="dropzone" for="file-input">
+                <div style="font-weight: 600; margin-bottom: 4px;">Arrastra o selecciona archivos</div>
+                <div style="font-size: 11.5px; color: var(--text-muted);">PDF, VTT, SRT, IPYNB, MD, DOCX, TXT</div>
+                <input id="file-input" type="file" multiple accept=".pdf,.vtt,.srt,.ipynb,.md,.txt,.docx,.csv" hidden />
+              </label>
+
+              <div class="upload-progress-wrap" id="upload-progress-wrap" hidden aria-live="polite">
+                <div class="upload-progress-head">
+                  <span class="upload-progress-name" id="upload-progress-label">Preparando archivos…</span>
+                  <span class="tabular" id="upload-progress-pct" style="font-weight: 600; color: var(--brand);">0%</span>
+                </div>
+                <progress id="upload-progress-bar" class="upload-progress-bar" value="0" max="100"></progress>
+              </div>
+
+              <label style="display: flex; align-items: center; justify-content: space-between; font-size: 12.5px;">
+                <span>Anonimizar transcripciones</span>
+                <input type="checkbox" class="apple-switch" id="chk-anon" checked />
+              </label>
+
+              <details>
+                <summary style="cursor: pointer; font-size: 12.5px; color: var(--brand); font-weight: 500;">
+                  Pegar texto manual
+                </summary>
+                <div style="display: flex; flex-direction: column; gap: 6px; margin-top: 8px;">
+                  <input id="note-title" class="apple-input" placeholder="Título" />
+                  <textarea id="note-body" class="apple-textarea" rows="3" placeholder="Texto…"></textarea>
+                  <button type="button" class="pill-btn pill-primary" id="btn-add-note">Guardar nota</button>
+                </div>
+              </details>
+            </div>
+
+            <div class="soft-box">
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+                <span class="tabular" id="sources-count-label" style="font-size: 13px; font-weight: 600;">0 archivos</span>
+                <div style="display: flex; gap: 6px;">
+                  <input id="filter-sources-input" class="apple-input" placeholder="Filtrar…" style="width: 150px; padding: 5px 9px; font-size: 12.5px;" />
+                  <button type="button" class="chip" id="btn-all-on">Todas</button>
+                  <button type="button" class="chip" id="btn-all-off">Ninguna</button>
+                </div>
+              </div>
+              <div id="sources-list" style="display: flex; flex-direction: column; gap: 6px;"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div role="tabpanel" id="p-guide" aria-labelledby="t-guide" hidden="until-found">
+        <div class="panel-pad" style="display: flex; flex-direction: column; gap: 12px;">
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button type="button" class="pill-btn pill-primary guide-btn" data-type="resumen">Resumen ejecutivo</button>
+            <button type="button" class="pill-btn pill-secondary guide-btn" data-type="guia">Guía de estudio</button>
+            <button type="button" class="pill-btn pill-secondary guide-btn" data-type="faq">Preguntas clave</button>
+          </div>
+          <div class="soft-box prose" id="guide-box" style="flex: 1;">
+            <p style="color: var(--text-muted);">Selecciona una opción para sintetizar tus documentos activos.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- ==================== MODAL 2: QUIZ DE 4 OPCIONES ==================== -->
+  <dialog id="modal-quiz" class="apple-modal" closedby="any" aria-labelledby="title-quiz">
+    <div class="modal-hdr">
+      <div style="display: flex; align-items: center; gap: 14px;">
+        <h1 id="title-quiz">Quiz</h1>
+        <div class="tablist" role="tablist" aria-label="Práctica y progreso">
+          <button type="button" role="tab" id="t-qplay" aria-selected="true" data-panel="p-qplay">Selección múltiple</button>
+          <button type="button" role="tab" id="t-qstats" aria-selected="false" data-panel="p-qstats">Progreso</button>
+        </div>
+      </div>
+      <button type="button" class="icon-btn" data-close="modal-quiz" aria-label="Cerrar" data-tip="Cerrar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+
+    <div class="modal-content">
+      <div role="tabpanel" id="p-qplay" aria-labelledby="t-qplay">
+        <div class="panel-pad" style="display: flex; flex-direction: column; gap: 14px;">
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <input id="quiz-topic" class="apple-input" placeholder="Tema opcional (vacío = refuerza tus fallos)" style="flex: 1; min-width: 190px;" />
+            <select id="quiz-diff" class="apple-select" style="width: auto;" aria-label="Dificultad">
+              <option value="básico">Básico</option>
+              <option value="intermedio" selected>Intermedio</option>
+              <option value="avanzado">Avanzado</option>
+            </select>
+            <button type="button" class="pill-btn pill-primary" id="btn-gen-quiz">Nueva pregunta</button>
+          </div>
+
+          <div class="soft-box" style="flex: 1;">
+            <div id="quiz-stem" class="prose">
+              <p style="color: var(--text-muted);">Pulsa <strong>Nueva pregunta</strong> para generar un reto con 4 opciones (1 correcta).</p>
+            </div>
+            <div id="quiz-options" class="quiz-options-grid" hidden></div>
+            <div id="quiz-result" class="prose" style="margin-top: 8px;"></div>
+          </div>
+        </div>
+      </div>
+
+      <div role="tabpanel" id="p-qstats" aria-labelledby="t-qstats" hidden="until-found">
+        <div class="panel-pad">
+          <div class="soft-box prose" id="progress-box"></div>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- ==================== MODAL 3: AJUSTES ==================== -->
+  <dialog id="modal-settings" class="apple-modal sm-modal" closedby="any" aria-labelledby="title-settings">
+    <div class="modal-hdr">
+      <h1 id="title-settings">Ajustes</h1>
+      <button type="button" class="icon-btn" data-close="modal-settings" aria-label="Cerrar" data-tip="Cerrar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="modal-content">
+      <div class="panel-pad" style="display: flex; flex-direction: column; gap: 14px;">
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+          <div>
+            <label style="font-size: 12px; color: var(--text-muted);">Proveedor</label>
+            <select id="set-provider" class="apple-select"></select>
+          </div>
+          <div>
+            <label style="font-size: 12px; color: var(--text-muted);">Modelo</label>
+            <input id="set-model" list="models-list" class="apple-input" />
+            <datalist id="models-list"></datalist>
+          </div>
+        </div>
+
+        <div>
+          <label style="font-size: 12px; color: var(--text-muted);">API Key de sesión (opcional si ya está en .env)</label>
+          <input id="set-key" type="password" class="apple-input" placeholder="Pega tu llave aquí…" />
+        </div>
+
+        <div style="display: flex; align-items: center; justify-content: space-between; padding-top: 8px; border-top: 1px solid var(--border-subtle);">
+          <span style="font-size: 13px;">Modo oscuro</span>
+          <input type="checkbox" class="apple-switch" id="chk-dark" />
+        </div>
+
+        <div style="display: flex; align-items: center; justify-content: space-between;">
+          <span style="font-size: 13px;">Color de acento</span>
+          <div style="display: flex; gap: 6px;">
+            <button type="button" class="chip accent-btn" data-accent="blue">Azul</button>
+            <button type="button" class="chip accent-btn" data-accent="indigo">Índigo</button>
+            <button type="button" class="chip accent-btn" data-accent="emerald">Verde</button>
+            <button type="button" class="chip accent-btn" data-accent="graphite">Grafito</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- ==================== MODAL 4: TRAZA REACT ==================== -->
+  <dialog id="modal-trace" class="apple-modal sm-modal" closedby="any" aria-labelledby="title-trace">
+    <div class="modal-hdr">
+      <h1 id="title-trace">Razonamiento ReAct</h1>
+      <button type="button" class="icon-btn" data-close="modal-trace" aria-label="Cerrar" data-tip="Cerrar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="modal-content">
+      <div class="panel-pad">
+        <div class="soft-box prose" id="trace-body"></div>
+      </div>
+    </div>
+  </dialog>
+
+  <div id="apple-tip" class="apple-tip" role="tooltip"></div>
+  <div id="toast-box" class="toast-box" aria-live="polite"></div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>
