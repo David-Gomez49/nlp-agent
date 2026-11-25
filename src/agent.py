@@ -56,7 +56,7 @@ PROVEEDORES: Dict[str, Dict[str, Any]] = {
 }
 
 INSTRUCCIONES = (
-    "Eres MentorPLN, un tutor académico universitario de Procesamiento de Lenguaje Natural. "
+    "Eres DennarIA, un tutor académico universitario de Procesamiento de Lenguaje Natural. "
     "Usa `buscar_en_fuentes` o `listar_documentos_activos` para fundamentar tus respuestas citando "
     "`[Fuente: archivo | ubicación]`. Para cualquier cálculo numérico (trigramas, atención, RNN, "
     "distancia de edición, LoRA u otra fórmula) ejecuta Python o `calculadora_pln` antes de responder. "
@@ -323,7 +323,7 @@ def generar_quiz_4_opciones(
         evitar_txt = f"\nNO repitas ninguna de estas preguntas ya generadas en esta sesión:\n{lista_previas}\n"
 
     prompt = (
-        f"Eres MentorPLN. Usando únicamente estos fragmentos de las fuentes activas sobre '{foco}':\n\n"
+        f"Eres DennarIA. Usando únicamente estos fragmentos de las fuentes activas sobre '{foco}':\n\n"
         f"{contexto_fuentes}\n"
         f"{evitar_txt}\n"
         f"Crea exactamente {n} pregunta(s) nueva(s) de selección múltiple de dificultad '{dificultad}'. "

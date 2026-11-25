@@ -1,5 +1,5 @@
 /* ==========================================================================
-   MentorPLN — Cliente simple conectado a la API minimalista
+   DennarIA — Cliente simple conectado a la API minimalista
    ========================================================================== */
 
 const state = {

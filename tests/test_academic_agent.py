@@ -1,4 +1,4 @@
-"""Pruebas automatizadas de la arquitectura simplificada de 4 archivos (MentorPLN)."""
+"""Pruebas automatizadas de la arquitectura simplificada de 4 archivos (DennarIA)."""
 
 from __future__ import annotations
 

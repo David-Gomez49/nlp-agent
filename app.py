@@ -1,4 +1,4 @@
-"""Backend FastAPI minimalista para MentorPLN (fuentes, chats, guías, quiz, tools y métricas)."""
+"""Backend FastAPI minimalista para DennarIA (fuentes, chats, guías, quiz, tools y métricas)."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from src.agent import (
 from src.rag import PROJECT_ROOT, RAG
 
 WEB_DIR = PROJECT_ROOT / "web"
-app = FastAPI(title="MentorPLN", version="3.0-simple")
+app = FastAPI(title="DennarIA", version="3.0-simple")
 app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
 
 
