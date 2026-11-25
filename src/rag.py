@@ -7,7 +7,9 @@ en un único archivo legible `datos/estado.json` sin necesidad de bases SQL comp
 from __future__ import annotations
 
 import json
+import os
 import re
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List
@@ -17,7 +19,8 @@ from rank_bm25 import BM25Okapi
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = PROJECT_ROOT / "datos"
-STATE_FILE = DATA_DIR / "estado.json"
+# Las pruebas y la evaluación usan otro archivo para no tocar los datos del usuario
+STATE_FILE = Path(os.getenv("DENNARIA_ESTADO") or DATA_DIR / "estado.json")
 EMBEDDING_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 
 _ENCODER = None
@@ -26,7 +29,16 @@ _STOPWORDS = {
     "para", "con", "no", "una", "su", "al", "lo", "como", "pero", "the", "and", "for",
     "that", "this", "with", "from", "are", "was", "have", "not", "can", "using",
 }
-_SPEAKER_RE = re.compile(r"^([A-ZÁÉÍÓÚÑÜ][A-ZÁÉÍÓÚÑÜ\s\.]{3,50}):\s*(.+)$")
+# Hablante de una transcripción o chat: hora opcional y luego nombre y apellido, o una palabra en mayúsculas
+_MAY = "A-ZÁÉÍÓÚÑÜ"
+_SPEAKER_RE = re.compile(
+    rf"^(?:\d\d:\d\d:\d\d\s+)?([{_MAY}][\w.'-]*(?:\s+(?:de|del|la|[{_MAY}][\w.'-]*)){{1,6}}|[{_MAY}]{{4,}}):\s*(.+)$"
+)
+_PROFESORES = ("tamayo", "ortiz", "profesor", "docente")
+
+
+def _sin_tildes(texto: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFKD", texto) if not unicodedata.combining(c))
 
 
 def _anonimizar_linea(linea: str, activo: bool = True) -> str:
@@ -37,9 +49,31 @@ def _anonimizar_linea(linea: str, activo: bool = True) -> str:
     if not m:
         return linea
     hablante, texto = m.group(1).lower(), m.group(2).strip()
-    if any(k in hablante for k in ("tamayo", "ortiz", "profesor", "docente")):
+    if any(k in hablante for k in _PROFESORES):
         return f"PROFESOR: {texto}"
     return f"ESTUDIANTE: {texto}"
+
+
+def _nombres_estudiantes(texto: str) -> set[str]:
+    """Nombres y apellidos (4 letras o más) de quienes hablan en la transcripción, sin el profesor."""
+    hablantes = {m[1].lower() for l in texto.splitlines() if (m := _SPEAKER_RE.match(l.strip()))}
+    profes = {h for h in hablantes if any(k in h for k in _PROFESORES)}
+    palabras = lambda grupo: {_sin_tildes(p) for h in grupo for p in h.split() if len(p) >= 4}
+    return palabras(hablantes - profes - {"estudiante"}) - palabras(profes)
+
+
+def _ocultar_nombres(texto: str, nombres: set[str]) -> str:
+    """Reemplaza los nombres de estudiantes mencionados dentro de lo que se dice."""
+    return re.sub(
+        rf"\b[{_MAY}]\w{{3,}}",
+        lambda m: "ESTUDIANTE" if _sin_tildes(m[0].lower()) in nombres else m[0],
+        texto,
+    )
+
+
+def _nombre_base(archivo: str) -> str:
+    """Nombre sin extensión ni « (1)»: sirve para detectar el mismo material en dos formatos."""
+    return re.sub(r" \(\d+\)$", "", Path(archivo).stem).lower()
 
 
 def _trocear(texto: str, max_chars: int = 1400, overlap: int = 180) -> List[str]:
@@ -89,20 +123,26 @@ def _leer_archivo(ruta: Path, anonimizar: bool = True) -> List[Dict[str, str]]:
 
     else:  # .vtt, .srt, .md, .txt, .csv
         raw = ruta.read_text(encoding="utf-8", errors="replace")
+        # Solo se anonimizan transcripciones y chats: en unos apuntes "CONCLUSIONES:" no es una persona
+        anonimizar = anonimizar and (
+            ext in (".vtt", ".srt") or bool(re.search("transcript|chat", ruta.name, re.IGNORECASE))
+        )
+        nombres = _nombres_estudiantes(raw) if anonimizar else set()
         lineas = []
         for l in raw.splitlines():
             s = l.strip()
             if not s or s.upper().startswith("WEBVTT") or s.isdigit() or "-->" in s:
                 continue
             lineas.append(_anonimizar_linea(s, activo=anonimizar))
-        for idx, parte in enumerate(_trocear("\n".join(lineas)), start=1):
+        limpio = _ocultar_nombres("\n".join(lineas), nombres)
+        for idx, parte in enumerate(_trocear(limpio), start=1):
             fragmentos.append({"ubicacion": f"Bloque {idx}", "texto": parte})
 
     return fragmentos
 
 
 def _tokenizar(texto: str) -> List[str]:
-    return [t for t in re.findall(r"[a-z0-9_\-\+]{2,}", texto.lower()) if t not in _STOPWORDS]
+    return [t for t in re.findall(r"[a-z0-9_\-\+]{2,}", _sin_tildes(texto.lower())) if t not in _STOPWORDS]
 
 
 def _embed(textos: List[str], ligero: bool = False) -> np.ndarray:
@@ -124,6 +164,8 @@ def _embed(textos: List[str], ligero: bool = False) -> np.ndarray:
         from sentence_transformers import SentenceTransformer
 
         _ENCODER = SentenceTransformer(EMBEDDING_MODEL)
+        # Por defecto solo lee 128 tokens y casi todos los fragmentos son más largos
+        _ENCODER.max_seq_length = 256
     return np.asarray(
         _ENCODER.encode(textos, convert_to_numpy=True, normalize_embeddings=True, show_progress_bar=False),
         dtype=np.float32,
@@ -188,12 +230,15 @@ class SimpleRAG:
 
         # Reemplaza si ya existía un archivo con el mismo nombre
         self.state["fuentes"] = [f for f in self.state["fuentes"] if f["nombre"] != Path(ruta).name]
+        # Si el mismo material ya está en otro formato, queda desactivado para no repetir resultados
+        duplicado = any(_nombre_base(f["nombre"]) == _nombre_base(ruta) for f in self.state["fuentes"])
         self.state["fuentes"].append(
-            {"nombre": Path(ruta).name, "activa": True, "fragmentos": fragmentos}
+            {"nombre": Path(ruta).name, "activa": not duplicado, "fragmentos": fragmentos}
         )
         self.guardar()
         self._reconstruir_indice()
-        return {"nombre": Path(ruta).name, "estado": "agregado", "fragmentos": len(fragmentos)}
+        estado = "duplicado" if duplicado else "agregado"
+        return {"nombre": Path(ruta).name, "estado": estado, "fragmentos": len(fragmentos)}
 
     def agregar_nota(self, titulo: str, texto: str) -> Dict[str, Any]:
         nombre = f"{titulo.strip() or 'Apunte'}.md"
@@ -218,8 +263,9 @@ class SimpleRAG:
         self.guardar()
         self._reconstruir_indice()
 
-    def buscar(self, consulta: str, top_k: int = 5) -> List[Dict[str, str]]:
-        """Búsqueda híbrida (Embeddings + BM25 con Reciprocal Rank Fusion) sobre fuentes activas."""
+    def buscar(self, consulta: str, top_k: int = 5, modo: str = "hibrida") -> List[Dict[str, str]]:
+        """Busca en las fuentes activas. La app usa "hibrida" (Embeddings + BM25 con Reciprocal
+        Rank Fusion); "densa" y "bm25" existen para compararlas en la evaluación."""
         if not self._chunks_planos or not consulta.strip():
             return []
 
@@ -231,11 +277,13 @@ class SimpleRAG:
         orden_bm25 = np.argsort(-sim_bm25)
 
         rrf = np.zeros(len(self._chunks_planos), dtype=np.float64)
-        for rank, idx in enumerate(orden_denso, start=1):
-            rrf[idx] += 1.0 / (60 + rank)
-        for rank, idx in enumerate(orden_bm25, start=1):
-            if sim_bm25[idx] > 0:
+        if modo != "bm25":
+            for rank, idx in enumerate(orden_denso, start=1):
                 rrf[idx] += 1.0 / (60 + rank)
+        if modo != "densa":
+            for rank, idx in enumerate(orden_bm25, start=1):
+                if sim_bm25[idx] > 0:
+                    rrf[idx] += 1.0 / (60 + rank)
 
         mejores = np.argsort(-rrf)[:top_k]
         return [

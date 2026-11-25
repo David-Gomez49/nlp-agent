@@ -687,6 +687,7 @@ async function uploadFiles(files) {
   pct.textContent = "0%";
 
   let okCount = 0;
+  let duplicados = 0;
   try {
     for (let i = 0; i < list.length; i++) {
       const file = list[i];
@@ -713,6 +714,7 @@ async function uploadFiles(files) {
 
       state.fuentes = r.fuentes;
       okCount += 1;
+      duplicados += r.reportes.filter((x) => x.estado === "duplicado").length;
 
       const donePct = Math.round(((i + 1) / list.length) * 100);
       bar.value = donePct;
@@ -721,7 +723,10 @@ async function uploadFiles(files) {
     }
 
     label.textContent = `Completado (${okCount}/${list.length} archivos indexados)`;
-    toast(`Se indexaron ${okCount} archivo(s)`);
+    toast(
+      `Se indexaron ${okCount} archivo(s)` +
+        (duplicados ? `; ${duplicados} ya estaba(n) en otro formato y quedó desactivado` : "")
+    );
   } catch (e) {
     label.textContent = `Error: ${e.message}`;
     toast(e.message);
