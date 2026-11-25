@@ -496,6 +496,8 @@ dialog.apple-modal.sm-modal {
   height: min(540px, calc(100dvh - 2.5rem));
 }
 
+dialog.apple-modal.auto-modal { height: fit-content; max-height: calc(100dvh - 2.5rem); }
+
 @media (prefers-reduced-motion: no-preference) {
   dialog.apple-modal { transform: scale(0.97); }
 }
@@ -720,6 +722,24 @@ dialog.apple-modal[open]:where(:not([data-closing]))::backdrop {
   background: var(--destructive-subtle);
   color: var(--destructive);
 }
+
+/* ==================== HERRAMIENTAS ==================== */
+
+.tool-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border-subtle);
+  cursor: pointer;
+}
+.tool-row:first-child { padding-top: 0; }
+.tool-row b { display: block; font-family: var(--font-mono); font-size: 13px; font-weight: 600; }
+.tool-row span span { font-size: 12.5px; color: var(--text-secondary); }
+
+.tools-note { margin: 14px 0 0; font-size: 12px; color: var(--text-muted); }
+.tools-note code { font-family: var(--font-mono); }
 
 /* ==================== MÉTRICAS DE USO ==================== */
 

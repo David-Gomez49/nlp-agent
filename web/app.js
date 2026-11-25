@@ -9,6 +9,7 @@ const state = {
   chatId: nuevoId(), // chat abierto; el servidor lo crea con el primer mensaje
   mensajes: {}, // mensajes ya cargados por chat: { id: [...] }
   progreso: {},
+  tools: [], // [{ nombre, descripcion, activa }]
   uso: [], // un registro por consulta al agente
   usoDias: 7,
   usoChat: null, // id del chat a mostrar en Métricas; null = general
@@ -205,6 +206,7 @@ function renderAll() {
   renderChat();
   renderSources();
   renderProgress();
+  renderTools();
 }
 
 function renderChats() {
@@ -372,6 +374,37 @@ function renderProgress() {
   renderMd($("progress-box"), `### Tu desempeño por tema\n\n${lineas.join("\n")}`);
 }
 
+/* ==================== HERRAMIENTAS ==================== */
+
+function renderTools() {
+  const list = $("tools-list");
+  list.replaceChildren();
+  state.tools.forEach((t) => {
+    const row = document.createElement("label");
+    row.className = "tool-row";
+    row.innerHTML = `<span><b>${esc(t.nombre)}</b><span>${esc(t.descripcion)}</span></span>`;
+
+    const sw = document.createElement("input");
+    sw.type = "checkbox";
+    sw.className = "apple-switch";
+    sw.checked = t.activa;
+    sw.onchange = async () => {
+      try {
+        const r = await api("/api/tools", {
+          method: "POST",
+          body: JSON.stringify({ nombre: t.nombre, activa: sw.checked }),
+        });
+        state.tools = r.tools;
+      } catch (e) {
+        sw.checked = !sw.checked;
+        toast(e.message);
+      }
+    };
+    row.appendChild(sw);
+    list.appendChild(row);
+  });
+}
+
 /* ==================== MÉTRICAS ==================== */
 
 // 1.284 · 12,9 k · 1,3 M
@@ -489,6 +522,7 @@ async function loadState() {
   state.fuentes = data.fuentes;
   state.chats = data.chats;
   state.progreso = data.progreso;
+  state.tools = data.tools;
 
   const sel = $("set-provider");
   sel.replaceChildren();
@@ -733,6 +767,7 @@ document.addEventListener("DOMContentLoaded", () => {
   };
 
   $("btn-new-chat").onclick = newChat;
+  $("open-tools-btn").onclick = () => openModal("modal-tools");
   $("open-usage-btn").onclick = () => openUsage();
   $("chat-usage-btn").onclick = () => openUsage(state.chatId);
   document.querySelectorAll(".range-btn").forEach((b) => {

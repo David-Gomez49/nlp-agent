@@ -1,4 +1,4 @@
-"""Backend FastAPI minimalista para MentorPLN (fuentes, chats, guías, quiz y métricas)."""
+"""Backend FastAPI minimalista para MentorPLN (fuentes, chats, guías, quiz, tools y métricas)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,13 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from src.agent import PROVEEDORES, generar_guia, generar_quiz_4_opciones, preguntar_agente
+from src.agent import (
+    PROVEEDORES,
+    generar_guia,
+    generar_quiz_4_opciones,
+    preguntar_agente,
+    resumen_tools,
+)
 from src.rag import PROJECT_ROOT, RAG
 
 WEB_DIR = PROJECT_ROOT / "web"
@@ -52,6 +58,11 @@ class QuizRequest(BaseModel):
     api_key: Optional[str] = None
 
 
+class ToolRequest(BaseModel):
+    nombre: str
+    activa: bool
+
+
 class QuizAnswerRequest(BaseModel):
     tema: str
     acerto: bool
@@ -68,6 +79,7 @@ def get_state() -> Dict[str, Any]:
         "proveedores": PROVEEDORES,
         "fuentes": RAG.resumen_fuentes(),
         "chats": RAG.resumen_chats(),
+        "tools": resumen_tools(),
         "progreso": RAG.state.get("progreso", {}),
     }
 
@@ -117,6 +129,14 @@ def borrar_chat(chat_id: str) -> Dict[str, Any]:
     return {"chats": RAG.resumen_chats()}
 
 
+@app.post("/api/tools")
+def activar_tool(req: ToolRequest) -> Dict[str, Any]:
+    if req.nombre not in [t["nombre"] for t in resumen_tools()]:
+        raise HTTPException(status_code=404, detail="Esa herramienta no existe.")
+    RAG.activar_tool(req.nombre, req.activa)
+    return {"tools": resumen_tools()}
+
+
 @app.get("/api/uso")
 def uso() -> List[Dict[str, Any]]:
     """Un registro por consulta al agente: fecha, tipo, chat, modelo, llamadas, tokens y latencia."""
@@ -153,10 +173,17 @@ def chat(req: ChatRequest) -> Dict[str, Any]:
     return {"mensajes": chat_nuevo["mensajes"], "chats": RAG.resumen_chats()}
 
 
-@app.post("/api/guide")
-def guide(req: GuideRequest) -> Dict[str, Any]:
+def exigir_fuentes() -> None:
+    """La guía y el quiz se construyen a partir de las fuentes activas."""
     if not any(f["activa"] for f in RAG.resumen_fuentes()):
         raise HTTPException(status_code=400, detail="Activa o sube al menos una fuente primero.")
+    if not RAG.tool_activa("buscar_en_fuentes"):
+        raise HTTPException(status_code=400, detail="Activa buscar_en_fuentes en Herramientas primero.")
+
+
+@app.post("/api/guide")
+def guide(req: GuideRequest) -> Dict[str, Any]:
+    exigir_fuentes()
     try:
         return generar_guia(req.tipo, req.proveedor, req.modelo, req.api_key)
     except Exception as exc:
@@ -165,8 +192,7 @@ def guide(req: GuideRequest) -> Dict[str, Any]:
 
 @app.post("/api/quiz")
 def quiz(req: QuizRequest) -> Dict[str, Any]:
-    if not any(f["activa"] for f in RAG.resumen_fuentes()):
-        raise HTTPException(status_code=400, detail="Activa o sube al menos una fuente primero.")
+    exigir_fuentes()
     try:
         return generar_quiz_4_opciones(
             req.tema, req.dificultad, req.proveedor, req.modelo, req.api_key

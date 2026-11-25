@@ -165,12 +165,21 @@ def preguntar_agente(
 
     llm = crear_modelo(proveedor, modelo, api_key)
     uso = medir_uso(llm)
+    # El agente solo recibe las tools activas; a las demás no puede llamarlas
+    activas = [t for t in TOOLS if RAG.tool_activa(t.name)]
+    inactivas = [t.name for t in TOOLS if not RAG.tool_activa(t.name)]
+    instrucciones = INSTRUCCIONES
+    if inactivas:
+        instrucciones += (
+            f" El usuario desactivó estas herramientas y no están disponibles: {', '.join(inactivas)}. "
+            "No las llames ni inventes su resultado o sus citas; si hacen falta, dilo."
+        )
     agente = CodeAgent(
-        tools=TOOLS,
+        tools=activas,
         model=llm,
         max_steps=5,
         additional_authorized_imports=["math", "numpy", "json", "re", "collections"],
-        instructions=INSTRUCCIONES,
+        instructions=instrucciones,
         verbosity_level=0,
     )
 
@@ -196,6 +205,13 @@ def preguntar_agente(
         "latencia": latencia,
         "tokens": uso["entrada"] + uso["salida"],
     }
+
+
+def resumen_tools() -> List[Dict[str, Any]]:
+    return [
+        {"nombre": t.name, "descripcion": t.description, "activa": RAG.tool_activa(t.name)}
+        for t in TOOLS
+    ]
 
 
 def generar_guia(

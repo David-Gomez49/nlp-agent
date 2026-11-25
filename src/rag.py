@@ -148,6 +148,7 @@ class SimpleRAG:
             estado = json.loads(self.state_file.read_text(encoding="utf-8"))
         estado.setdefault("chats", [])
         estado.setdefault("uso", [])
+        estado.setdefault("tools_inactivas", [])
         # Migración: antes había una sola conversación guardada en "chat"
         mensajes = estado.pop("chat", [])
         if mensajes:
@@ -279,6 +280,16 @@ class SimpleRAG:
 
     def resumen_chats(self) -> List[Dict[str, str]]:
         return [{"id": c["id"], "titulo": c["titulo"]} for c in self.state["chats"]]
+
+    # ---- Herramientas del agente (se guardan solo las desactivadas) ----
+
+    def activar_tool(self, nombre: str, activa: bool) -> None:
+        inactivas = [t for t in self.state["tools_inactivas"] if t != nombre]
+        self.state["tools_inactivas"] = inactivas if activa else inactivas + [nombre]
+        self.guardar()
+
+    def tool_activa(self, nombre: str) -> bool:
+        return nombre not in self.state["tools_inactivas"]
 
     # ---- Métricas de uso ----
 

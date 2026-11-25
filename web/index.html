@@ -29,6 +29,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/></svg>
           Quiz
         </button>
+        <button type="button" class="menu-row-btn" id="open-tools-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z"/></svg>
+          Herramientas
+        </button>
       </nav>
 
       <div class="conv-scroll">
@@ -319,6 +323,22 @@
           <div class="usage-axis tabular" id="usage-axis"></div>
         </section>
         <section id="usage-tables" class="tabular"></section>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- ==================== MODAL 6: HERRAMIENTAS DEL AGENTE ==================== -->
+  <dialog id="modal-tools" class="apple-modal sm-modal auto-modal" closedby="any" aria-labelledby="title-tools">
+    <div class="modal-hdr">
+      <h1 id="title-tools">Herramientas</h1>
+      <button type="button" class="icon-btn" data-close="modal-tools" aria-label="Cerrar" data-tip="Cerrar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="modal-content">
+      <div class="panel-pad">
+        <div id="tools-list"></div>
+        <p class="tools-note">El agente siempre puede ejecutar Python. La guía y el quiz necesitan <code>buscar_en_fuentes</code>.</p>
       </div>
     </div>
   </dialog>
