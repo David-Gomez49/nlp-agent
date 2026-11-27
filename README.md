@@ -79,7 +79,7 @@ flowchart LR
 │   ├── evaluacion_recuperacion_hibrida.csv      # Desglose por consulta evaluada (17 consultas con fuente esperada)
 │   ├── evaluacion_agente_e2e.json               # Registro completo de respuestas y trazas ReAct sobre los 20 casos
 │   ├── evaluacion_agente_e2e.csv                # Tabla resumen de cobertura, citas, exactitud y eficiencia por caso
-│   ├── comparacion_baselines.csv                # Comparación cuantitativa: Zero-Shot vs. RAG Estático vs. DennarIA
+│   ├── comparacion_baselines.csv                # Comparación cuantitativa en vivo: Baseline Zero-Shot vs. DennarIA
 │   ├── grafica_recuperacion_y_seguridad.png     # Visualización de métricas de recuperación multiformato y subsistemas
 │   └── grafica_comparacion_baselines.png        # Visualización comparativa frente a baselines
 ├── tests/
