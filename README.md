@@ -66,8 +66,8 @@ flowchart LR
 ├── src/
 │   ├── rag.py                                   # Ingesta multiformato, anonimización, RAG híbrido RRF y persistencia
 │   ├── tools.py                                 # 5 herramientas @tool de smolagents y calculadoras exactas de PLN
-│   └── agent.py                                 # Fábrica multimodelo, CodeAgent ReAct, guías, quizzes y telemetría
-│   └── evaluar_agente.py                            # Script auxiliar reproducible de evaluación (RAG híbrido, E2E y baseline Zero-Shot)
+│   ├── agent.py                                 # Fábrica multimodelo, CodeAgent ReAct, guías, quizzes y telemetría
+│   └── evaluar_agente.py                        # Script auxiliar reproducible de evaluación (RAG híbrido, E2E y baseline Zero-Shot)
 ├── web/
 │   ├── index.html                               # Estructura semántica con modales <dialog> y soporte KaTeX
 │   ├── styles.css                               # Sistema de diseño minimalista claro/oscuro
@@ -117,8 +117,7 @@ Abre `http://127.0.0.1:7860` en tu navegador.
 python -m pytest tests/ -v
 
 # Regenerar todas las métricas, tablas y gráficas experimentales en resultados/
-cd src
-python evaluar_agente.py
+python -m src.evaluar_agente
 ```
 
 El informe técnico completo con marco teórico, demostraciones ejecutables, tablas de resultados, gráficas comparativas, ejemplos de trazas ReAct, análisis de errores, consideraciones éticas, conclusiones y referencias se encuentra en [`Proyecto3_Agente_Academico_NLP.ipynb`](Proyecto3_Agente_Academico_NLP.ipynb).

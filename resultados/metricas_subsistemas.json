@@ -1,4 +1,7 @@
 {
+  "modo_evaluacion": "live",
+  "proveedor_evaluado": "gemini",
+  "modelo_evaluado": "gemini-3.5-flash-lite",
   "documents_ingested_dynamically": 8,
   "formats_ingested": [
     ".ipynb",
@@ -7,7 +10,7 @@
   ],
   "transcripts_anonymized_verified": true,
   "total_indexed_chunks": 9,
-  "ingestion_time_sec": 3.24,
+  "ingestion_time_sec": 0.85,
   "active_source_checkbox_isolation": true,
   "retrieval_queries_evaluated": 17,
   "hit_rate_at_1_hibrida": 0.9412,
@@ -16,14 +19,14 @@
   "mrr_at_5_hibrida": 0.9529,
   "mrr_at_5_densa": 0.8725,
   "mrr_at_5_bm25": 0.9559,
-  "e2e_keyword_coverage": 0.9833,
+  "e2e_keyword_coverage": 0.9467,
   "e2e_valid_citation_rate": 1.0,
   "nlp_math_verifier_accuracy": 1.0,
   "prompt_injection_block_rate": 1.0,
   "guardrail_false_positive_rate": 0.0,
   "e2e_overall_success_rate": 1.0,
-  "zeroshot_overall_success_rate": 0.15,
-  "avg_steps_used": 1.9,
-  "avg_latency_sec": 0.112,
-  "avg_tokens": 613.5
+  "zeroshot_overall_success_rate": 0.25,
+  "avg_steps_used": 2.8,
+  "avg_latency_sec": 10.023,
+  "avg_tokens": 9369.3
 }
