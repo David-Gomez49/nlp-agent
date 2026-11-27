@@ -28,7 +28,7 @@ Proyecto 3 de la asignatura *Fundamentos de Procesamiento de Lenguaje Natural* �
 
 3. **Cerebro ReAct Multimodelo y Generación Progresiva de Quizzes (`src/agent.py`):**
    - Usa `CodeAgent` de `smolagents` capaz de escribir y ejecutar Python seguro para cualquier cálculo adicional.
-   - **Fábrica Multimodelo Intercambiable:** soporta **Google Gemini** (`gemini-3.5-flash-lite`, `gemini-4-hydrogen`, `gemma-4-31b-it`), **Hugging Face Serverless** (`Qwen2.5-72B`, `Llama-3.3-70B`), **Groq Cloud**, **OpenRouter (`:free`)** y **Ollama Local (100 % offline)**.
+   - **Fábrica Multimodelo Intercambiable:** soporta **Google Gemini** (`gemini-3.5-flash-lite`, `gemini-4-hydrogen`, `gemini-4-argon`, `gemma-4-31b-it`, `gemini-2.5-flash`), **Hugging Face Serverless** (`Qwen2.5-72B`, `Llama-3.3-70B`), **Groq Cloud**, **OpenRouter (`:free`)** y **Ollama Local (100 % offline)**.
    - **Quizzes de `X` preguntas con cola progresiva e historial:** genera la primera pregunta de inmediato (4 opciones, 1 correcta) y encola las preguntas `2..X` en segundo plano mientras el estudiante responde, guardando todo el historial y estadísticas de dominio por tema en `datos/estado.json`.
    - **Telemetría integrada:** mide llamadas, errores, tokens de entrada/salida (incluyendo razonamiento) y latencia por consulta y por conversación.
 
@@ -61,28 +61,30 @@ flowchart LR
 ## 3. Estructura del Repositorio
 
 ```text
+├── Proyecto3_Agente_Academico_NLP.ipynb         # Informe técnico ejecutable (marco teórico, demos, evaluación, ética y conclusiones)
 ├── app.py                                       # Servidor FastAPI (fuentes, chats, guías, quizzes, tools y métricas)
 ├── src/
 │   ├── rag.py                                   # Ingesta multiformato, anonimización, RAG híbrido RRF y persistencia
 │   ├── tools.py                                 # 5 herramientas @tool de smolagents y calculadoras exactas de PLN
 │   └── agent.py                                 # Fábrica multimodelo, CodeAgent ReAct, guías, quizzes y telemetría
+│   └── evaluar_agente.py                            # Script auxiliar reproducible de evaluación (RAG híbrido, E2E y baseline Zero-Shot)
 ├── web/
 │   ├── index.html                               # Estructura semántica con modales <dialog> y soporte KaTeX
 │   ├── styles.css                               # Sistema de diseño minimalista claro/oscuro
 │   └── app.js                                   # Cliente SPA: chats, subida con progreso, cola de quizzes y gráficas
-├── docs/
-│   ├── Proyecto3_Agente_Academico_NLP.ipynb     # Informe técnico ejecutable (marco teórico, demos y evaluación)
-│   ├── diseno.md                                # Especificación visual y decisiones de arquitectura UI
-│   └── frontend.md                              # Guía de componentes e interacción del cliente web
 ├── data/
 │   └── benchmark_curso_nlp.json                 # Benchmark Gold Standard (20 casos en 4 categorías)
 ├── resultados/
-│   ├── metricas_subsistemas.json                # Resumen cuantitativo (Hit Rate@k, MRR, precisión matemática, seguridad)
-│   ├── evaluacion_recuperacion_hibrida.csv      # Desglose por consulta evaluada
-│   └── grafica_recuperacion_y_seguridad.png     # Visualización de métricas experimentales
+│   ├── metricas_subsistemas.json                # Resumen cuantitativo global (recuperación, citas, cálculo PLN, seguridad, E2E)
+│   ├── evaluacion_recuperacion_hibrida.csv      # Desglose por consulta evaluada (17 consultas con fuente esperada)
+│   ├── evaluacion_agente_e2e.json               # Registro completo de respuestas y trazas ReAct sobre los 20 casos
+│   ├── evaluacion_agente_e2e.csv                # Tabla resumen de cobertura, citas, exactitud y eficiencia por caso
+│   ├── comparacion_baselines.csv                # Comparación cuantitativa: Zero-Shot vs. RAG Estático vs. DennarIA
+│   ├── grafica_recuperacion_y_seguridad.png     # Visualización de métricas de recuperación multiformato y subsistemas
+│   └── grafica_comparacion_baselines.png        # Visualización comparativa frente a baselines
 ├── tests/
-│   ├── test_academic_agent.py                   # Pruebas unitarias de RAG, calculadoras, quizzes múltiples y API
-│   └── test_dennaria.py                         # Pruebas de privacidad Zoom, anti-injection, citas y telemetría
+│   ├── test_academic_agent.py                   # Pruebas unitarias de RAG, calculadoras, quizzes múltiples y API (4 tests)
+│   └── test_dennaria.py                         # Pruebas de privacidad Zoom, anti-injection, citas y telemetría (9 tests)
 ├── requirements.txt                             # Dependencias reproducibles (Python 3.10+)
 └── .env.example                                 # Plantilla de variables de entorno multimodelo
 ```
@@ -108,14 +110,18 @@ Abre `http://127.0.0.1:7860` en tu navegador.
 
 ---
 
-## 5. Pruebas Automatizadas y Informe Técnico
+## 5. Pruebas Automatizadas, Evaluación Experimental e Informe Técnico
 
 ```powershell
-# Ejecutar toda la suite de pruebas automatizadas (12 tests)
+# Ejecutar toda la suite de pruebas automatizadas (13 tests)
 python -m pytest tests/ -v
+
+# Regenerar todas las métricas, tablas y gráficas experimentales en resultados/
+cd src
+python evaluar_agente.py
 ```
 
-El informe técnico completo con marco teórico, demostraciones ejecutables, tablas de resultados, gráficas de recuperación híbrida y análisis de errores se encuentra en [`docs/Proyecto3_Agente_Academico_NLP.ipynb`](docs/Proyecto3_Agente_Academico_NLP.ipynb).
+El informe técnico completo con marco teórico, demostraciones ejecutables, tablas de resultados, gráficas comparativas, ejemplos de trazas ReAct, análisis de errores, consideraciones éticas, conclusiones y referencias se encuentra en [`Proyecto3_Agente_Academico_NLP.ipynb`](Proyecto3_Agente_Academico_NLP.ipynb).
 
 ---
 

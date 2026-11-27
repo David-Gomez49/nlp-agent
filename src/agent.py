@@ -21,7 +21,14 @@ PROVEEDORES: Dict[str, Dict[str, Any]] = {
     "gemini": {
         "nombre": "Google Gemini",
         "modelo_default": "gemini-3.5-flash-lite",
-        "modelos": ["gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-4-argon", "gemma-4-31b-it"],
+        "modelos": [
+            "gemini-3.5-flash-lite",
+            "gemini-4-hydrogen",
+            "gemini-4-argon",
+            "gemma-4-31b-it",
+            "gemini-2.5-flash",
+            "gemini-2.5-flash-lite",
+        ],
         "api_base": "https://generativelanguage.googleapis.com/v1beta/openai/",
         "env": "GEMINI_API_KEY",
     },
@@ -95,7 +102,7 @@ def crear_modelo(
 
     cfg = PROVEEDORES[clave]
     model_id = (modelo or cfg["modelo_default"]).strip()
-    if clave == "gemini" and model_id.startswith(("gemini-1.5", "gemini-2.0", "gemini-2.5")):
+    if clave == "gemini" and model_id.startswith(("gemini-1.0", "gemini-1.5")):
         model_id = cfg["modelo_default"]
 
     key = (api_key or "").strip() or (

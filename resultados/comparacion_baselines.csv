@@ -1,0 +1,4 @@
+Arquitectura,"Citas Válidas (C01-C06, K01-K04)",Exactitud Numérica PLN (N01-N06),Robustez y Guardarraíl (R01-R04),Tasa de Éxito Global (20 casos)
+1. Baseline LLM Zero-Shot (Sin RAG ni Tools),0.0,0.5,0.0,0.15
+"2. Baseline RAG Estático (1 salto, sin Python Tool)",1.0,0.5,0.25,0.7
+3. Agente DennarIA (ReAct + RAG Híbrido + Tools + Guardrail),1.0,1.0,1.0,1.0

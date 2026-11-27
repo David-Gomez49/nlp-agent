@@ -9,7 +9,6 @@ storage/
 *.db
 *.sqlite3
 test/
-resultados/
 docs/
 datos/
 .interface-design/
