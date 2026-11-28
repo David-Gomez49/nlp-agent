@@ -4,8 +4,8 @@
 
 Proyecto 3 de la asignatura *Fundamentos de Procesamiento de Lenguaje Natural* — Ingeniería de Sistemas, Universidad de Antioquia (UdeA).  
 **Autores:** David Gómez Agudelo & Santiago Trespalacios Bolívar  
-**Profesor:** Antonio Jesús Tamayo Herrera, Ph.D.  
-**Video demostrativo (Sustentación ≤ 12 min):** *[Pegar enlace de YouTube / Drive aquí]*
+**Profesor:** Antonio Jesús Tamayo Herrera 
+**Video demostrativo (Sustentación 12 min):** *https://youtu.be/MgriE7W0fxQ*
 
 ---
 
